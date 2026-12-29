@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { PHYSICS } from '../config/theme';
 import { BENCHES, getBenchSeats, PHOTO_BOOTH_POS, SPAWN_POINT, type BenchSeatSlot } from '../config/worldLayout';
 import { multiplayerStore } from '../multiplayer/multiplayerStore';
-import { EMOTE_OPTIONS, type EmoteType } from '../multiplayer/types';
+import { EMOTE_OPTIONS, type AvatarType, type EmoteType } from '../multiplayer/types';
 import { resolvePlayerPosition } from '../systems/collision';
 import { getBiome, getWalkableHeight } from '../systems/islandMath';
 import type { BiomeType } from '../types/world';
@@ -14,8 +14,9 @@ import { cameraRigState } from '../camera/FollowCamera';
 import { PlayerModel, type PlayerAnimSample } from './PlayerModel';
 
 export interface InteractPrompt {
-  kind: 'sit' | 'stand' | 'photobooth';
+  kind: 'sit' | 'stand' | 'photobooth' | 'hold' | 'release';
   label: string;
+  peerId?: string;
 }
 
 const EMOTE_EMOJI_MAP = Object.fromEntries(EMOTE_OPTIONS.map((e) => [e.id, e.emoji])) as Record<EmoteType, string>;
@@ -38,10 +39,13 @@ const PUFF_COUNT = 10;
 
 interface PlayerProps {
   jacketColor?: string;
+  avatarType?: AvatarType;
   onBiomeChange?: (biome: BiomeType) => void;
   onMoveStateChange?: (moving: boolean, running: boolean) => void;
   onInteractPromptChange?: (prompt: InteractPrompt | null) => void;
   onOpenPhotoBooth?: () => void;
+  onHoldHands?: (peerId: string) => void;
+  onReleaseHands?: () => void;
 }
 
 function shortestAngleDelta(current: number, target: number): number {
@@ -52,10 +56,13 @@ function shortestAngleDelta(current: number, target: number): number {
 
 export function Player({
   jacketColor,
+  avatarType = 'boy',
   onBiomeChange,
   onMoveStateChange,
   onInteractPromptChange,
   onOpenPhotoBooth,
+  onHoldHands,
+  onReleaseHands,
 }: PlayerProps): React.ReactElement {
   const groupRef = useRef<THREE.Group>(null);
   const dustMeshRef = useRef<THREE.InstancedMesh>(null);
@@ -194,16 +201,36 @@ export function Player({
     const boothDist = Math.hypot(p.x - PHOTO_BOOTH_POS.x, p.z - PHOTO_BOOTH_POS.z);
     const nearBooth = !p.isSitting && boothDist < 3.6;
 
+    // 0c. Detect nearest partner for Hold Hands interaction
+    const handPartnerId = multiplayerStore.handHoldPartnerId;
+    let nearestPeer: { id: string; name: string; dist: number } | null = null;
+    if (!p.isSitting && !handPartnerId) {
+      for (const r of multiplayerStore.remotes.values()) {
+        const d = Math.hypot(p.x - r.state.x, p.z - r.state.z);
+        if (d < 3.3 && (!nearestPeer || d < nearestPeer.dist)) {
+          nearestPeer = { id: r.state.id, name: r.state.name, dist: d };
+        }
+      }
+    }
+
     // Update contextual interaction prompt only on change
     let nextPrompt: InteractPrompt | null = null;
     if (p.isSitting) {
       nextPrompt = { kind: 'stand', label: 'Stand up' };
+    } else if (handPartnerId) {
+      nextPrompt = { kind: 'release', label: 'Let go of hands', peerId: handPartnerId };
     } else if (nearBooth && (!nearestSeat || boothDist < nearestSeatDist + 0.8)) {
       nextPrompt = { kind: 'photobooth', label: 'Photo Booth' };
     } else if (nearestSeat) {
       nextPrompt = {
         kind: 'sit',
         label: partnerOnBenchName ? `Sit beside ${partnerOnBenchName}` : 'Sit on bench',
+      };
+    } else if (nearestPeer) {
+      nextPrompt = {
+        kind: 'hold',
+        label: `Hold hands with ${nearestPeer.name}`,
+        peerId: nearestPeer.id,
       };
     }
 
@@ -225,6 +252,10 @@ export function Player({
           p.z = p.standExit.z;
           p.standExit = null;
         }
+      } else if (nextPrompt?.kind === 'release') {
+        onReleaseHands?.();
+      } else if (nextPrompt?.kind === 'hold' && nextPrompt.peerId) {
+        onHoldHands?.(nextPrompt.peerId);
       } else if (nextPrompt?.kind === 'photobooth') {
         onOpenPhotoBooth?.();
       } else if (nearestSeat) {
@@ -326,6 +357,29 @@ export function Player({
 
       const targetRot = Math.atan2(moveDirX, moveDirZ);
       p.rotY += shortestAngleDelta(p.rotY, targetRot) * Math.min(1, PHYSICS.turnSpeed * dt);
+    } else if (handPartnerId && !p.isSitting && !frozenForBooth) {
+      // Gentle coupled walk: when holding hands and standing still, glide shoulder-to-shoulder beside your partner!
+      const partner = multiplayerStore.remotes.get(handPartnerId)?.state;
+      if (partner && !partner.isSitting) {
+        const sideSign = multiplayerStore.handHoldSide === 'left' ? -1 : 1;
+        const sideDist = 1.12;
+        const rightAngle = partner.rotY - Math.PI / 2;
+        const goalX = partner.x + Math.sin(rightAngle) * sideDist * sideSign;
+        const goalZ = partner.z + Math.cos(rightAngle) * sideDist * sideSign;
+        const gap = Math.hypot(goalX - prevX, goalZ - prevZ);
+        if (gap > 0.14 && gap < 18) {
+          const k = Math.min(1, dt * 6.5);
+          const resolved = resolvePlayerPosition(
+            prevX,
+            prevZ,
+            prevX + (goalX - prevX) * k,
+            prevZ + (goalZ - prevZ) * k,
+          );
+          p.x = resolved.x;
+          p.z = resolved.z;
+          p.rotY += shortestAngleDelta(p.rotY, partner.rotY) * Math.min(1, dt * 8);
+        }
+      }
     }
 
     // Measure actual displacement speed (accounts for wall-sliding smoothly)
@@ -369,6 +423,12 @@ export function Player({
     localAnimRef.current.isGrounded = playerTransform.isGrounded;
     localAnimRef.current.isSitting = p.isSitting;
     localAnimRef.current.emote = activeEmote;
+    localAnimRef.current.holdHandArm =
+      handPartnerId && !p.isSitting
+        ? multiplayerStore.handHoldSide === 'left'
+          ? 'left'
+          : 'right'
+        : null;
 
     if (groupRef.current) {
       groupRef.current.position.set(p.x, p.y, p.z);
@@ -440,7 +500,7 @@ export function Player({
         position={[SPAWN_POINT.x, getWalkableHeight(SPAWN_POINT.x, SPAWN_POINT.z), SPAWN_POINT.z]}
         rotation={[0, SPAWN_POINT.rotY, 0]}
       >
-        <PlayerModel jacketColor={jacketColor} animRef={localAnimRef} />
+        <PlayerModel jacketColor={jacketColor} avatarType={avatarType} animRef={localAnimRef} />
         {(localOverlay.emote || localOverlay.bubble) && (
           <Html
             position={[0, 2.32, 0]}

@@ -9,16 +9,19 @@ import {
   buildInviteUrl,
   generateRoomCode,
   getOrCreatePlayerId,
+  loadSavedAvatarType,
   loadSavedColor,
   loadSavedName,
   loadSupabaseCredentials,
   sanitizeRoomCode,
+  saveAvatarType,
   saveColor,
   saveName,
   saveSupabaseCredentials,
 } from './storage';
 import { SupabaseTransport } from './supabaseTransport';
 import type {
+  AvatarType,
   ChatMessage,
   ConnectionStatus,
   EmoteType,
@@ -50,6 +53,11 @@ export interface MultiplayerController {
   setPlayerName: (name: string) => void;
   playerColor: string;
   setPlayerColor: (color: string) => void;
+  avatarType: AvatarType;
+  setAvatarType: (type: AvatarType) => void;
+  holdingHandsWith: string | null;
+  requestHoldHands: (peerId: string) => void;
+  releaseHands: () => void;
   roomCode: string;
   setRoomCode: (code: string) => void;
   transportMode: TransportMode;
@@ -84,6 +92,8 @@ export function useMultiplayer(): MultiplayerController {
 
   const [playerName, setPlayerNameState] = useState<string>(() => loadSavedName());
   const [playerColor, setPlayerColorState] = useState<string>(() => loadSavedColor());
+  const [avatarType, setAvatarTypeState] = useState<AvatarType>(() => loadSavedAvatarType());
+  const [holdingHandsWith, setHoldingHandsWith] = useState<string | null>(null);
   const [roomCode, setRoomCodeState] = useState<string>(() => initialUrl.current.room || generateRoomCode());
   const [transportMode, setTransportMode] = useState<TransportMode>(
     () => initialUrl.current.mode ?? (initialSupa ? 'supabase' : 'p2p'),
@@ -100,13 +110,15 @@ export function useMultiplayer(): MultiplayerController {
     id: localIdRef.current,
     name: playerName,
     color: playerColor,
+    avatarType,
   });
 
   useEffect(() => {
-    identityRef.current = { id: localIdRef.current, name: playerName, color: playerColor };
+    identityRef.current = { id: localIdRef.current, name: playerName, color: playerColor, avatarType };
     multiplayerStore.localName = playerName;
     multiplayerStore.localColor = playerColor;
-  }, [playerName, playerColor]);
+    multiplayerStore.localAvatarType = avatarType;
+  }, [playerName, playerColor, avatarType]);
 
   const appendSystemMessage = useCallback((text: string) => {
     setMessages((prev) => [
@@ -131,6 +143,7 @@ export function useMultiplayer(): MultiplayerController {
         id: id.id,
         name: id.name || 'Traveler',
         color: id.color,
+        avatarType: id.avatarType ?? 'boy',
         x: Math.round(playerTransform.x * 100) / 100,
         y: Math.round(playerTransform.y * 100) / 100,
         z: Math.round(playerTransform.z * 100) / 100,
@@ -141,6 +154,7 @@ export function useMultiplayer(): MultiplayerController {
         isSitting: playerTransform.isSitting,
         benchId: playerTransform.benchId,
         seatIndex: playerTransform.seatIndex,
+        holdingHandsWith: multiplayerStore.handHoldPartnerId,
         biome: getBiome(playerTransform.x, playerTransform.z),
         ts: Date.now(),
       },
@@ -162,6 +176,58 @@ export function useMultiplayer(): MultiplayerController {
     saveColor(color);
     transportRef.current?.send(makeLocalStatePacket());
   }, [makeLocalStatePacket]);
+
+  const setAvatarType = useCallback((type: AvatarType) => {
+    setAvatarTypeState(type);
+    saveAvatarType(type);
+    multiplayerStore.localAvatarType = type;
+    identityRef.current = { ...identityRef.current, avatarType: type };
+    transportRef.current?.send(makeLocalStatePacket());
+  }, [makeLocalStatePacket]);
+
+  const requestHoldHands = useCallback(
+    (peerId: string) => {
+      const id = identityRef.current;
+      // Deterministic side: smaller player ID takes left side (extends right hand)
+      const mySide: 'left' | 'right' = id.id < peerId ? 'left' : 'right';
+      multiplayerStore.setHandHold(peerId, mySide);
+      setHoldingHandsWith(peerId);
+      const partnerName = multiplayerStore.remotes.get(peerId)?.state.name ?? 'your friend';
+      appendSystemMessage(`You held ${partnerName}'s hand! 💞`);
+      transportRef.current?.send({
+        kind: 'handHold',
+        payload: {
+          senderId: id.id,
+          senderName: id.name || 'Traveler',
+          targetId: peerId,
+          active: true,
+          ts: Date.now(),
+        },
+      });
+      transportRef.current?.send(makeLocalStatePacket());
+    },
+    [appendSystemMessage, makeLocalStatePacket],
+  );
+
+  const releaseHands = useCallback(() => {
+    const partnerId = multiplayerStore.handHoldPartnerId;
+    if (!partnerId) return;
+    const id = identityRef.current;
+    multiplayerStore.setHandHold(null);
+    setHoldingHandsWith(null);
+    appendSystemMessage('You let go of hands.');
+    transportRef.current?.send({
+      kind: 'handHold',
+      payload: {
+        senderId: id.id,
+        senderName: id.name || 'Traveler',
+        targetId: partnerId,
+        active: false,
+        ts: Date.now(),
+      },
+    });
+    transportRef.current?.send(makeLocalStatePacket());
+  }, [appendSystemMessage, makeLocalStatePacket]);
 
   const setRoomCode = useCallback((code: string) => {
     setRoomCodeState(sanitizeRoomCode(code));
@@ -248,6 +314,20 @@ export function useMultiplayer(): MultiplayerController {
           } else if (packet.kind === 'photoCountdown') {
             setPhotoCountdownTarget(packet.payload.targetTs);
             appendSystemMessage(`${packet.payload.senderName} started a 3-2-1 couple photo!`);
+          } else if (packet.kind === 'handHold') {
+            const myId = identityRef.current.id;
+            if (packet.payload.targetId === myId) {
+              if (packet.payload.active) {
+                const mySide: 'left' | 'right' = myId < packet.payload.senderId ? 'left' : 'right';
+                multiplayerStore.setHandHold(packet.payload.senderId, mySide);
+                setHoldingHandsWith(packet.payload.senderId);
+                appendSystemMessage(`${packet.payload.senderName} held your hand! 💞`);
+              } else if (multiplayerStore.handHoldPartnerId === packet.payload.senderId) {
+                multiplayerStore.setHandHold(null);
+                setHoldingHandsWith(null);
+                appendSystemMessage(`${packet.payload.senderName} let go of your hand.`);
+              }
+            }
           }
         },
         onPeerLeave: (peerId: string) => {
@@ -284,6 +364,7 @@ export function useMultiplayer(): MultiplayerController {
   useEffect(() => {
     const syncList = () => {
       setRemotes(Array.from(multiplayerStore.remotes.values()));
+      setHoldingHandsWith(multiplayerStore.handHoldPartnerId);
     };
     const unsubscribe = multiplayerStore.subscribe(syncList);
     const interval = window.setInterval(() => {
@@ -462,6 +543,11 @@ export function useMultiplayer(): MultiplayerController {
     setPlayerName,
     playerColor,
     setPlayerColor,
+    avatarType,
+    setAvatarType,
+    holdingHandsWith,
+    requestHoldHands,
+    releaseHands,
     roomCode,
     setRoomCode,
     transportMode,

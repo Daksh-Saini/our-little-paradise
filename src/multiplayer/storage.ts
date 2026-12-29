@@ -1,7 +1,8 @@
-import type { SupabaseCredentials } from './types';
+import type { AvatarType, SupabaseCredentials } from './types';
 
 const STORAGE_NAME_KEY = 'olp_player_name';
 const STORAGE_COLOR_KEY = 'olp_player_color';
+const STORAGE_AVATAR_KEY = 'olp_avatar_type';
 const STORAGE_ID_KEY = 'olp_player_id';
 const STORAGE_SUPA_URL_KEY = 'olp_supabase_url';
 const STORAGE_SUPA_KEY_KEY = 'olp_supabase_anon_key';
@@ -75,6 +76,24 @@ export function loadSavedColor(): string {
 export function saveColor(color: string): void {
   try {
     localStorage.setItem(STORAGE_COLOR_KEY, color);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadSavedAvatarType(): AvatarType {
+  try {
+    const saved = localStorage.getItem(STORAGE_AVATAR_KEY);
+    if (saved === 'girl' || saved === 'boy') return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return 'boy';
+}
+
+export function saveAvatarType(type: AvatarType): void {
+  try {
+    localStorage.setItem(STORAGE_AVATAR_KEY, type);
   } catch {
     // ignore storage errors
   }

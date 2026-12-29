@@ -114,10 +114,27 @@ export function MultiplayerPanel({ mp, isOpen, onClose }: MultiplayerPanelProps)
         </button>
       </div>
 
-      {/* Name & Outfit Customization */}
+      {/* Character, Name & Outfit Customization */}
       <div className="mp-section">
+        <span className="mp-label">Choose Character</span>
+        <div className="pb-tabs">
+          <button
+            type="button"
+            className={`pb-tab ${mp.avatarType === 'boy' ? 'is-active' : ''}`}
+            onClick={() => mp.setAvatarType('boy')}
+          >
+            👦 Boy
+          </button>
+          <button
+            type="button"
+            className={`pb-tab ${mp.avatarType === 'girl' ? 'is-active' : ''}`}
+            onClick={() => mp.setAvatarType('girl')}
+          >
+            👧 Girl
+          </button>
+        </div>
         <label className="mp-label" htmlFor="mp-name-input">
-          Your Name &amp; Jacket
+          Your Name &amp; Outfit
         </label>
         <input
           id="mp-name-input"
@@ -302,25 +319,37 @@ export function MultiplayerPanel({ mp, isOpen, onClose }: MultiplayerPanelProps)
                 <span className="avatar-dot" style={{ backgroundColor: mp.playerColor }} />
                 <span className="mp-player-name">{mp.playerName || 'Traveler'} (You)</span>
               </li>
-              {mp.remotes.map((r) => (
-                <li key={r.state.id} className="mp-player-item">
-                  <span className="avatar-dot" style={{ backgroundColor: r.state.color }} />
-                  <span className="mp-player-name">
-                    {r.state.name}
-                    <small>{ZONE_LABELS[r.state.biome]}</small>
-                  </span>
-                  <button
-                    type="button"
-                    className="mp-tp-btn"
-                    onClick={() => mp.teleportToRemote(r.state.id)}
-                    title={`Meet ${r.state.name}`}
-                    aria-label={`Teleport near ${r.state.name}`}
-                  >
-                    <MapPin size={13} />
-                    <span>Meet</span>
-                  </button>
-                </li>
-              ))}
+              {mp.remotes.map((r) => {
+                const isHolding = mp.holdingHandsWith === r.state.id;
+                return (
+                  <li key={r.state.id} className="mp-player-item">
+                    <span className="avatar-dot" style={{ backgroundColor: r.state.color }} />
+                    <span className="mp-player-name">
+                      {r.state.name} {r.state.avatarType === 'girl' ? '👧' : '👦'}
+                      <small>{ZONE_LABELS[r.state.biome]}</small>
+                    </span>
+                    <button
+                      type="button"
+                      className={`mp-tp-btn ${isHolding ? 'is-holding' : ''}`}
+                      onClick={() => (isHolding ? mp.releaseHands() : mp.requestHoldHands(r.state.id))}
+                      title={isHolding ? 'Let go of hands' : `Hold hands with ${r.state.name}`}
+                      aria-label={isHolding ? `Let go of ${r.state.name}'s hand` : `Hold hands with ${r.state.name}`}
+                    >
+                      <span>{isHolding ? 'Let Go' : '🤝 Hold'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="mp-tp-btn"
+                      onClick={() => mp.teleportToRemote(r.state.id)}
+                      title={`Meet ${r.state.name}`}
+                      aria-label={`Teleport near ${r.state.name}`}
+                    >
+                      <MapPin size={13} />
+                      <span>Meet</span>
+                    </button>
+                  </li>
+                );
+              })}
               {mp.remotes.length === 0 && (
                 <li className="mp-empty-hint">Share your invite link so friends can join from any device.</li>
               )}

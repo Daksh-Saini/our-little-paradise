@@ -6,6 +6,8 @@ export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'er
 
 export type EmoteType = 'wave' | 'heart' | 'sparkle' | 'cheer';
 
+export type AvatarType = 'boy' | 'girl';
+
 export interface OutfitOption {
   id: string;
   label: string;
@@ -32,12 +34,14 @@ export interface PlayerIdentity {
   id: string;
   name: string;
   color: string;
+  avatarType?: AvatarType;
 }
 
 export interface PlayerNetState {
   id: string;
   name: string;
   color: string;
+  avatarType?: AvatarType;
   x: number;
   y: number;
   z: number;
@@ -48,6 +52,7 @@ export interface PlayerNetState {
   isSitting?: boolean;
   benchId?: string | null;
   seatIndex?: 0 | 1 | null;
+  holdingHandsWith?: string | null;
   biome: BiomeType;
   ts: number;
 }
@@ -82,6 +87,7 @@ export type NetPacket =
   | { kind: 'emote'; payload: { senderId: string; senderName: string; senderColor: string; type: EmoteType; ts: number } }
   | { kind: 'fireworks'; payload: { senderId: string; senderName: string; durationSec: number; ts: number } }
   | { kind: 'photoCountdown'; payload: { senderId: string; senderName: string; targetTs: number; ts: number } }
+  | { kind: 'handHold'; payload: { senderId: string; senderName: string; targetId: string; active: boolean; ts: number } }
   | { kind: 'leave'; payload: { senderId: string } }
   | { kind: 'hello'; payload: PlayerIdentity };
 

@@ -92,10 +92,13 @@ export function App(): React.ReactElement {
             <IslandScene
               onSceneReady={handleSceneReady}
               playerColor={mp.playerColor}
+              avatarType={mp.avatarType}
               onBiomeChange={handleBiomeChange}
               onMoveStateChange={handleMoveState}
               onInteractPromptChange={setInteractPrompt}
               onOpenPhotoBooth={handleOpenPhotoBooth}
+              onHoldHands={mp.requestHoldHands}
+              onReleaseHands={mp.releaseHands}
               onFireworksChange={setFireworksActive}
               onFpsSample={setFps}
             />

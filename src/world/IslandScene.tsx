@@ -4,6 +4,7 @@ import { LIGHTING, PALETTE } from '../config/theme';
 import type { BiomeType } from '../types/world';
 import { FollowCamera } from '../camera/FollowCamera';
 import { RemotePlayers } from '../multiplayer/RemotePlayers';
+import type { AvatarType } from '../multiplayer/types';
 import { Player, type InteractPrompt } from '../player/Player';
 import { SkyDome } from './SkyDome';
 import { Ocean } from './Ocean';
@@ -30,10 +31,13 @@ const LazyVegetation = lazy(() =>
 interface IslandSceneProps {
   onSceneReady: () => void;
   playerColor?: string;
+  avatarType?: AvatarType;
   onBiomeChange?: (biome: BiomeType) => void;
   onMoveStateChange?: (moving: boolean, running: boolean) => void;
   onInteractPromptChange?: (prompt: InteractPrompt | null) => void;
   onOpenPhotoBooth?: () => void;
+  onHoldHands?: (peerId: string) => void;
+  onReleaseHands?: () => void;
   onFireworksChange?: (active: boolean) => void;
   onFpsSample?: (fps: number) => void;
 }
@@ -41,10 +45,13 @@ interface IslandSceneProps {
 export function IslandScene({
   onSceneReady,
   playerColor,
+  avatarType,
   onBiomeChange,
   onMoveStateChange,
   onInteractPromptChange,
   onOpenPhotoBooth,
+  onHoldHands,
+  onReleaseHands,
   onFireworksChange,
   onFpsSample,
 }: IslandSceneProps): React.ReactElement {
@@ -136,10 +143,13 @@ export function IslandScene({
       {/* Third-person local player, remote friends & smooth orbit camera */}
       <Player
         jacketColor={playerColor}
+        avatarType={avatarType}
         onBiomeChange={onBiomeChange}
         onMoveStateChange={onMoveStateChange}
         onInteractPromptChange={onInteractPromptChange}
         onOpenPhotoBooth={onOpenPhotoBooth}
+        onHoldHands={onHoldHands}
+        onReleaseHands={onReleaseHands}
       />
       <RemotePlayers />
       <FollowCamera />

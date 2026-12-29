@@ -869,6 +869,12 @@ body,
   cursor: pointer;
 }
 
+.mp-tp-btn.is-holding {
+  background: rgba(255, 148, 178, 0.24);
+  border-color: rgba(255, 168, 196, 0.62);
+  color: #ffc8d8;
+}
+
 .mp-emote-row {
   display: grid;
   grid-template-columns: repeat(4, 1fr);

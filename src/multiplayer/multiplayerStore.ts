@@ -1,4 +1,4 @@
-import type { EmoteType, PlayerNetState, RemotePlayerRecord } from './types';
+import type { AvatarType, EmoteType, PlayerNetState, RemotePlayerRecord } from './types';
 
 /**
  * Shared zero-re-render mutable multiplayer state read directly inside R3F useFrame loops.
@@ -9,6 +9,11 @@ class MultiplayerStore {
   public localBubble: { text: string; expiresAt: number } | null = null;
   public localName = 'Traveler';
   public localColor = '#ee796e';
+  public localAvatarType: AvatarType = 'boy';
+
+  // Active hand-holding pair (id of partner, plus deterministic side assignment)
+  public handHoldPartnerId: string | null = null;
+  public handHoldSide: 'left' | 'right' = 'right';
 
   private listeners = new Set<() => void>();
   public version = 0;
@@ -55,15 +60,25 @@ class MultiplayerStore {
     this.notify();
   }
 
+  public setHandHold(partnerId: string | null, side: 'left' | 'right' = 'right'): void {
+    this.handHoldPartnerId = partnerId;
+    this.handHoldSide = side;
+    this.notify();
+  }
+
   public removeRemote(peerId: string): boolean {
     const deleted = this.remotes.delete(peerId);
+    if (this.handHoldPartnerId === peerId) {
+      this.handHoldPartnerId = null;
+    }
     if (deleted) this.notify();
     return deleted;
   }
 
   public clearRemotes(): void {
-    if (this.remotes.size === 0) return;
+    if (this.remotes.size === 0 && !this.handHoldPartnerId) return;
     this.remotes.clear();
+    this.handHoldPartnerId = null;
     this.notify();
   }
 
@@ -73,6 +88,9 @@ class MultiplayerStore {
     for (const [id, rec] of this.remotes.entries()) {
       if (now - rec.lastSeen > maxAgeMs) {
         this.remotes.delete(id);
+        if (this.handHoldPartnerId === id) {
+          this.handHoldPartnerId = null;
+        }
         changed = true;
       }
     }
