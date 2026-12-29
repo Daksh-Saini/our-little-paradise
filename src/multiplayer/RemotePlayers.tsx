@@ -1,0 +1,153 @@
+import { useEffect, useRef, useState } from 'react';
+import { Html } from '@react-three/drei';
+import { useFrame } from '@react-three/fiber';
+import type * as THREE from 'three';
+import { PlayerModel, type PlayerAnimSample } from '../player/PlayerModel';
+import { multiplayerStore } from './multiplayerStore';
+import { EMOTE_OPTIONS, type EmoteType, type RemotePlayerRecord } from './types';
+
+function shortestAngleDelta(current: number, target: number): number {
+  let diff = (target - current + Math.PI) % (Math.PI * 2);
+  if (diff < 0) diff += Math.PI * 2;
+  return diff - Math.PI;
+}
+
+const EMOTE_EMOJI_MAP = Object.fromEntries(EMOTE_OPTIONS.map((e) => [e.id, e.emoji])) as Record<EmoteType, string>;
+
+function RemotePeerAvatar({ peerId }: { peerId: string }): React.ReactElement | null {
+  const groupRef = useRef<THREE.Group>(null);
+  const animRef = useRef<PlayerAnimSample>({
+    speed: 0,
+    isRunning: false,
+    isGrounded: true,
+    emote: null,
+  });
+  const smoothPosRef = useRef<{ x: number; y: number; z: number; rotY: number } | null>(null);
+  const [overlay, setOverlay] = useState<{
+    name: string;
+    color: string;
+    emote: EmoteType | null;
+    bubble: string | null;
+  }>(() => {
+    const rec = multiplayerStore.remotes.get(peerId);
+    return {
+      name: rec?.state.name ?? 'Friend',
+      color: rec?.state.color ?? '#64a8d9',
+      emote: null,
+      bubble: null,
+    };
+  });
+
+  useFrame((_, delta) => {
+    const rec = multiplayerStore.remotes.get(peerId);
+    if (!rec || !groupRef.current) return;
+
+    const dt = Math.min(delta, 0.05);
+    const target = rec.state;
+
+    if (!smoothPosRef.current) {
+      smoothPosRef.current = { x: target.x, y: target.y, z: target.z, rotY: target.rotY };
+    } else {
+      const k = 1 - Math.exp(-dt * 12);
+      smoothPosRef.current.x += (target.x - smoothPosRef.current.x) * k;
+      smoothPosRef.current.y += (target.y - smoothPosRef.current.y) * k;
+      smoothPosRef.current.z += (target.z - smoothPosRef.current.z) * k;
+      smoothPosRef.current.rotY += shortestAngleDelta(smoothPosRef.current.rotY, target.rotY) * k;
+    }
+
+    groupRef.current.position.set(smoothPosRef.current.x, smoothPosRef.current.y, smoothPosRef.current.z);
+    groupRef.current.rotation.y = smoothPosRef.current.rotY;
+
+    const now = Date.now();
+    const activeEmote = rec.activeEmote && rec.activeEmote.expiresAt > now ? rec.activeEmote.type : null;
+    const activeBubble = rec.activeBubble && rec.activeBubble.expiresAt > now ? rec.activeBubble.text : null;
+
+    animRef.current.speed = target.speed;
+    animRef.current.isRunning = target.isRunning;
+    animRef.current.isGrounded = target.isGrounded;
+    animRef.current.isSitting = Boolean(target.isSitting);
+    animRef.current.emote = activeEmote;
+
+    if (
+      overlay.name !== target.name ||
+      overlay.color !== target.color ||
+      overlay.emote !== activeEmote ||
+      overlay.bubble !== activeBubble
+    ) {
+      setOverlay({
+        name: target.name,
+        color: target.color,
+        emote: activeEmote,
+        bubble: activeBubble,
+      });
+    }
+  });
+
+  const initial = multiplayerStore.remotes.get(peerId)?.state;
+  if (!initial) return null;
+
+  return (
+    <group ref={groupRef} position={[initial.x, initial.y, initial.z]} rotation={[0, initial.rotY, 0]}>
+      <PlayerModel jacketColor={overlay.color} animRef={animRef} />
+      {/* Grounded contact shadow */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.03, 0]}>
+        <circleGeometry args={[0.42, 12]} />
+        <meshBasicMaterial color="#0b1021" transparent opacity={0.38} depthWrite={false} />
+      </mesh>
+
+      {/* Floating name tag + speech bubble + emote burst */}
+      <Html
+        position={[0, 2.28, 0]}
+        center
+        distanceFactor={15}
+        style={{ pointerEvents: 'none' }}
+        zIndexRange={[10, 0]}
+      >
+        <div className="avatar-overhead">
+          {overlay.emote && (
+            <div className="avatar-emote" aria-hidden="true">
+              {EMOTE_EMOJI_MAP[overlay.emote]}
+            </div>
+          )}
+          {overlay.bubble && <div className="avatar-bubble">{overlay.bubble}</div>}
+          <div className="avatar-nametag">
+            <span className="avatar-dot" style={{ backgroundColor: overlay.color }} />
+            <span>{overlay.name}</span>
+          </div>
+        </div>
+      </Html>
+    </group>
+  );
+}
+
+export function RemotePlayers(): React.ReactElement {
+  const [peerIds, setPeerIds] = useState<string[]>(() => Array.from(multiplayerStore.remotes.keys()));
+
+  useEffect(() => {
+    const sync = () => {
+      const next = Array.from(multiplayerStore.remotes.keys());
+      setPeerIds((prev) => {
+        if (prev.length === next.length && prev.every((id, i) => id === next[i])) {
+          return prev;
+        }
+        return next;
+      });
+    };
+    const unsubscribe = multiplayerStore.subscribe(sync);
+    const prune = window.setInterval(sync, 1200);
+    return () => {
+      unsubscribe();
+      window.clearInterval(prune);
+    };
+  }, []);
+
+  return (
+    <group name="remote-players">
+      {peerIds.map((id) => (
+        <RemotePeerAvatar key={id} peerId={id} />
+      ))}
+    </group>
+  );
+}
+
+export type { RemotePlayerRecord };
