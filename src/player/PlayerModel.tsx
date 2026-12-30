@@ -37,6 +37,8 @@ export function PlayerModel({
   const ponytailRef = useRef<THREE.Group>(null);
   const skirtRef = useRef<THREE.Mesh>(null);
   const phaseRef = useRef(0);
+  const smoothMoveRef = useRef(0);
+  const smoothSpeedRef = useRef(0);
 
   const isGirl = avatarType === 'girl';
 
@@ -67,25 +69,39 @@ export function PlayerModel({
     const isSitting = Boolean(sample.isSitting);
     const emote = animRef ? animRef.current.emote : null;
     const holdHandArm = animRef ? animRef.current.holdHandArm : null;
-    const moveBlend = isSitting ? 0 : Math.min(1, speed / 4.2);
 
-    phaseRef.current += dt * (speed > 0.25 && !isSitting ? (isRunning ? 13.5 : 8.8) : 2.1);
+    // Smooth stride & speed damping eliminates jitter on start/stop & remote packet updates
+    const speedBlend = 1 - Math.exp(-10 * dt);
+    smoothSpeedRef.current += (isSitting ? 0 : speed - smoothSpeedRef.current) * speedBlend;
+    const targetMoveBlend = isSitting ? 0 : Math.min(1, smoothSpeedRef.current / 4.2);
+    smoothMoveRef.current += (targetMoveBlend - smoothMoveRef.current) * (1 - Math.exp(-9 * dt));
+    const moveBlend = smoothMoveRef.current;
+
+    phaseRef.current += dt * (smoothSpeedRef.current > 0.2 && !isSitting ? (isRunning ? 12.6 : 8.4) : 2.0);
     const ph = phaseRef.current;
 
-    const swingAmp = isRunning ? 0.9 : 0.56;
+    const swingAmp = isRunning ? 0.86 : 0.54;
     const legSwing = Math.sin(ph) * swingAmp * moveBlend;
-    const armSwing = -Math.sin(ph) * swingAmp * 0.85 * moveBlend;
+    const armSwing = -Math.sin(ph) * swingAmp * 0.8 * moveBlend;
+    const limbEase = 1 - Math.exp(-13 * dt);
 
     if (leftLegRef.current && rightLegRef.current) {
       if (isSitting) {
-        leftLegRef.current.rotation.x = THREE.MathUtils.lerp(leftLegRef.current.rotation.x, -1.32, dt * 12);
-        rightLegRef.current.rotation.x = THREE.MathUtils.lerp(rightLegRef.current.rotation.x, -1.32, dt * 12);
+        if (isGirl) {
+          // Adorable gentle alternating leg swing while sitting on the bench!
+          const swing = Math.sin(t * 2.7) * 0.28;
+          leftLegRef.current.rotation.x = THREE.MathUtils.lerp(leftLegRef.current.rotation.x, -1.26 + swing, limbEase);
+          rightLegRef.current.rotation.x = THREE.MathUtils.lerp(rightLegRef.current.rotation.x, -1.26 - swing, limbEase);
+        } else {
+          leftLegRef.current.rotation.x = THREE.MathUtils.lerp(leftLegRef.current.rotation.x, -1.32, limbEase);
+          rightLegRef.current.rotation.x = THREE.MathUtils.lerp(rightLegRef.current.rotation.x, -1.32, limbEase);
+        }
       } else if (!isGrounded) {
-        leftLegRef.current.rotation.x = THREE.MathUtils.lerp(leftLegRef.current.rotation.x, -0.35, dt * 12);
-        rightLegRef.current.rotation.x = THREE.MathUtils.lerp(rightLegRef.current.rotation.x, 0.32, dt * 12);
+        leftLegRef.current.rotation.x = THREE.MathUtils.lerp(leftLegRef.current.rotation.x, -0.32, limbEase);
+        rightLegRef.current.rotation.x = THREE.MathUtils.lerp(rightLegRef.current.rotation.x, 0.3, limbEase);
       } else {
-        leftLegRef.current.rotation.x = THREE.MathUtils.lerp(leftLegRef.current.rotation.x, legSwing, dt * 14);
-        rightLegRef.current.rotation.x = THREE.MathUtils.lerp(rightLegRef.current.rotation.x, -legSwing, dt * 14);
+        leftLegRef.current.rotation.x = THREE.MathUtils.lerp(leftLegRef.current.rotation.x, legSwing, limbEase);
+        rightLegRef.current.rotation.x = THREE.MathUtils.lerp(rightLegRef.current.rotation.x, -legSwing, limbEase);
       }
     }
 
@@ -128,25 +144,27 @@ export function PlayerModel({
         rRz = 0.55;
       }
 
-      leftArmRef.current.rotation.x = THREE.MathUtils.lerp(leftArmRef.current.rotation.x, lRx, dt * 12);
-      rightArmRef.current.rotation.x = THREE.MathUtils.lerp(rightArmRef.current.rotation.x, rRx, dt * 12);
-      leftArmRef.current.rotation.z = THREE.MathUtils.lerp(leftArmRef.current.rotation.z, lRz, dt * 12);
-      rightArmRef.current.rotation.z = THREE.MathUtils.lerp(rightArmRef.current.rotation.z, rRz, dt * 12);
+      leftArmRef.current.rotation.x = THREE.MathUtils.lerp(leftArmRef.current.rotation.x, lRx, limbEase);
+      rightArmRef.current.rotation.x = THREE.MathUtils.lerp(rightArmRef.current.rotation.x, rRx, limbEase);
+      leftArmRef.current.rotation.z = THREE.MathUtils.lerp(leftArmRef.current.rotation.z, lRz, limbEase);
+      rightArmRef.current.rotation.z = THREE.MathUtils.lerp(rightArmRef.current.rotation.z, rRz, limbEase);
     }
 
     if (bodyRef.current) {
       const cheerBounce = emote === 'cheer' ? Math.abs(Math.sin(t * 9.5)) * 0.22 : 0;
-      const walkBob = Math.abs(Math.sin(ph)) * (isRunning ? 0.11 : 0.055) * moveBlend;
-      const idleBreath = Math.sin(t * 2.2) * 0.018 * (1 - moveBlend);
+      const walkBob = Math.abs(Math.sin(ph)) * (isRunning ? 0.1 : 0.05) * moveBlend;
+      const idleBreath = Math.sin(t * 2.1) * 0.018 * (1 - moveBlend);
       const sitDrop = isSitting ? -0.14 : 0;
+      const bodyEase = 1 - Math.exp(-11 * dt);
       bodyRef.current.position.y = THREE.MathUtils.lerp(
         bodyRef.current.position.y,
         sitDrop + walkBob + idleBreath + cheerBounce,
-        dt * 12,
+        bodyEase,
       );
-      const targetLean = isSitting ? -0.06 : isRunning ? 0.19 * moveBlend : 0.07 * moveBlend;
-      bodyRef.current.rotation.x = THREE.MathUtils.lerp(bodyRef.current.rotation.x, targetLean, dt * 10);
-      bodyRef.current.rotation.z = isSitting ? Math.sin(t * 1.1) * 0.02 : Math.sin(ph) * 0.04 * moveBlend;
+      const targetLean = isSitting ? (isGirl ? -0.04 : -0.06) : isRunning ? 0.18 * moveBlend : 0.065 * moveBlend;
+      bodyRef.current.rotation.x = THREE.MathUtils.lerp(bodyRef.current.rotation.x, targetLean, bodyEase);
+      const sitSway = isSitting && isGirl ? Math.sin(t * 1.35) * 0.032 : Math.sin(t * 1.1) * 0.018;
+      bodyRef.current.rotation.z = isSitting ? sitSway : Math.sin(ph) * 0.036 * moveBlend;
     }
 
     if (headRef.current) {

@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { ambientAudio } from '../systems/ambientAudio';
-import { fireworksControl } from '../ui/useInputStore';
 
 const MAX_PARTICLES = 620;
 const FIREWORK_COLORS = [
@@ -60,8 +59,8 @@ const FRAG = /* glsl */ `
 `;
 
 export function isMidnightFireworksTime(date = new Date()): boolean {
-  // Runs automatically every day from 12:00 AM to 12:05 AM local time!
-  return date.getHours() === 0 && date.getMinutes() < 5;
+  // Runs strictly and automatically every day from 12:00 AM to 12:15 AM local time!
+  return date.getHours() === 0 && date.getMinutes() < 15;
 }
 
 interface FireworksProps {
@@ -182,11 +181,7 @@ export function Fireworks({ onShowActiveChange }: FireworksProps): React.ReactEl
 
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05);
-    const nowMs = Date.now();
-    const showActive =
-      fireworksControl.forcePreview ||
-      nowMs < fireworksControl.manualActiveUntil ||
-      isMidnightFireworksTime();
+    const showActive = isMidnightFireworksTime();
 
     if (showActive !== wasActiveRef.current) {
       wasActiveRef.current = showActive;

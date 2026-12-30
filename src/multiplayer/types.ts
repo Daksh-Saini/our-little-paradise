@@ -85,7 +85,6 @@ export type NetPacket =
   | { kind: 'state'; payload: PlayerNetState }
   | { kind: 'chat'; payload: { id: string; senderId: string; senderName: string; senderColor: string; text: string; ts: number } }
   | { kind: 'emote'; payload: { senderId: string; senderName: string; senderColor: string; type: EmoteType; ts: number } }
-  | { kind: 'fireworks'; payload: { senderId: string; senderName: string; durationSec: number; ts: number } }
   | { kind: 'photoCountdown'; payload: { senderId: string; senderName: string; targetTs: number; ts: number } }
   | { kind: 'handHold'; payload: { senderId: string; senderName: string; targetId: string; active: boolean; ts: number } }
   | { kind: 'leave'; payload: { senderId: string } }

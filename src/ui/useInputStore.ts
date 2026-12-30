@@ -75,12 +75,3 @@ export const canvasCaptureBridge: {
 } = {
   captureDataUrl: null,
 };
-
-/** Shared fireworks trigger timestamp (ms epoch) for both daily 12 AM auto-show and manual synced launch. */
-export const fireworksControl: {
-  manualActiveUntil: number;
-  forcePreview: boolean;
-} = {
-  manualActiveUntil: 0,
-  forcePreview: false,
-};

@@ -38,7 +38,6 @@ interface IslandSceneProps {
   onOpenPhotoBooth?: () => void;
   onHoldHands?: (peerId: string) => void;
   onReleaseHands?: () => void;
-  onFireworksChange?: (active: boolean) => void;
   onFpsSample?: (fps: number) => void;
 }
 
@@ -52,7 +51,6 @@ export function IslandScene({
   onOpenPhotoBooth,
   onHoldHands,
   onReleaseHands,
-  onFireworksChange,
   onFpsSample,
 }: IslandSceneProps): React.ReactElement {
   const readySentRef = useRef(false);
@@ -137,8 +135,8 @@ export function IslandScene({
         <Atmosphere />
       </Suspense>
 
-      {/* Daily 12:00 AM (+ synced preview) fireworks over the lagoon */}
-      <Fireworks onShowActiveChange={onFireworksChange} />
+      {/* Daily automatic 12:00 AM - 12:15 AM fireworks over the lagoon */}
+      <Fireworks />
 
       {/* Third-person local player, remote friends & smooth orbit camera */}
       <Player

@@ -6,7 +6,6 @@ import {
   Images,
   Sparkles,
   Trash2,
-  Users,
   X,
 } from 'lucide-react';
 import type { MultiplayerController } from '../multiplayer/useMultiplayer';
@@ -20,7 +19,9 @@ import {
 import type { AuthState } from '../systems/useAuth';
 import { canvasCaptureBridge, inputState, playerTransform } from './useInputStore';
 
-type FilterPreset = 'moonlit' | 'golden' | 'rose';
+type FilterPreset = 'moonlit' | 'golden' | 'rose' | 'bw';
+type CameraAnglePreset = 'couple' | 'tower' | 'wide';
+type StickerPreset = 'none' | 'hearts' | 'newyear' | 'sparkles';
 
 interface PhotoBoothModalProps {
   isOpen: boolean;
@@ -38,26 +39,41 @@ const FRAME_OPTIONS: ReadonlyArray<{ id: PhotoFrameStyle; label: string }> = [
 
 const FILTER_OPTIONS: ReadonlyArray<{ id: FilterPreset; label: string; css: string }> = [
   { id: 'moonlit', label: 'Moonlit', css: 'contrast(1.06) saturate(1.1)' },
-  { id: 'golden', label: 'Golden Glow', css: 'sepia(0.24) saturate(1.25) brightness(1.05)' },
-  { id: 'rose', label: 'Soft Rose', css: 'sepia(0.14) hue-rotate(-14deg) saturate(1.18) brightness(1.06)' },
+  { id: 'golden', label: 'Golden', css: 'sepia(0.24) saturate(1.28) brightness(1.06)' },
+  { id: 'rose', label: 'Soft Rose', css: 'sepia(0.14) hue-rotate(-14deg) saturate(1.2) brightness(1.07)' },
+  { id: 'bw', label: 'Vintage B&W', css: 'grayscale(0.95) contrast(1.15) brightness(1.05)' },
+];
+
+const ANGLE_OPTIONS: ReadonlyArray<{ id: CameraAnglePreset; label: string }> = [
+  { id: 'couple', label: 'Couple Close' },
+  { id: 'tower', label: 'Clock Tower' },
+  { id: 'wide', label: 'Island Wide' },
+];
+
+const STICKER_OPTIONS: ReadonlyArray<{ id: StickerPreset; label: string }> = [
+  { id: 'none', label: 'Clean' },
+  { id: 'hearts', label: '💞 Hearts' },
+  { id: 'newyear', label: '🎉 2027' },
+  { id: 'sparkles', label: '✨ Glow' },
 ];
 
 function compositePostcard(
   rawDataUrl: string,
   frame: PhotoFrameStyle,
   filterCss: string,
+  sticker: StickerPreset,
   caption: string,
   players: string[],
 ): Promise<{ dataUrl: string; blob: Blob | null }> {
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
-      const targetW = 1080;
+      const targetW = 1120;
       const aspect = img.height / Math.max(1, img.width);
       const photoW = frame === 'polaroid' ? targetW - 84 : frame === 'film' ? targetW - 96 : targetW - 60;
       const photoH = Math.round(photoW * Math.min(0.75, Math.max(0.52, aspect)));
-      const padTop = frame === 'postcard' ? 56 : 44;
-      const padBottom = frame === 'polaroid' ? 168 : 138;
+      const padTop = frame === 'postcard' ? 60 : 44;
+      const padBottom = frame === 'polaroid' ? 174 : 144;
       const totalH = padTop + photoH + padBottom;
 
       const canvas = document.createElement('canvas');
@@ -69,20 +85,21 @@ function compositePostcard(
         return;
       }
 
-      // Frame background
+      // Rich postcard background
       if (frame === 'polaroid') {
         ctx.fillStyle = '#fdf6e9';
       } else if (frame === 'film') {
         ctx.fillStyle = '#141724';
       } else {
         const g = ctx.createLinearGradient(0, 0, targetW, totalH);
-        g.addColorStop(0, '#132145');
-        g.addColorStop(1, '#2a2242');
+        g.addColorStop(0, '#121f42');
+        g.addColorStop(0.5, '#251e3f');
+        g.addColorStop(1, '#312142');
         ctx.fillStyle = g;
       }
       ctx.fillRect(0, 0, targetW, totalH);
 
-      // Decorative film sprockets or postcard border
+      // Decorative frame details
       if (frame === 'film') {
         ctx.fillStyle = '#e7dcc8';
         for (let y = 26; y < totalH - 20; y += 54) {
@@ -90,13 +107,13 @@ function compositePostcard(
           ctx.fillRect(targetW - 34, y, 18, 28);
         }
       } else if (frame === 'postcard') {
-        ctx.strokeStyle = 'rgba(255, 224, 152, 0.55)';
+        ctx.strokeStyle = 'rgba(255, 224, 152, 0.58)';
         ctx.lineWidth = 3;
         ctx.strokeRect(18, 18, targetW - 36, totalH - 36);
         ctx.fillStyle = '#ffd98e';
         ctx.font = '600 18px "Plus Jakarta Sans", system-ui, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('✦  OUR LITTLE PARADISE  ✦', targetW / 2, 38);
+        ctx.fillText('✦  OUR LITTLE PARADISE  ✦', targetW / 2, 40);
       }
 
       // Draw filtered 3D snapshot centered-crop
@@ -114,25 +131,64 @@ function compositePostcard(
       ctx.drawImage(img, px + (photoW - dw) / 2, py + (photoH - dh) / 2, dw, dh);
       ctx.restore();
 
+      // Subtle vignette for cinematic warmth
+      const vig = ctx.createRadialGradient(
+        px + photoW / 2,
+        py + photoH / 2,
+        photoW * 0.25,
+        px + photoW / 2,
+        py + photoH / 2,
+        photoW * 0.68,
+      );
+      vig.addColorStop(0, 'rgba(0,0,0,0)');
+      vig.addColorStop(1, 'rgba(8,10,24,0.34)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(px, py, photoW, photoH);
+
+      // Optional romantic sticker overlays stamped cleanly onto photo corners
+      if (sticker === 'hearts') {
+        ctx.font = '44px serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('💞', px + 26, py + 62);
+        ctx.textAlign = 'right';
+        ctx.fillText('💗', px + photoW - 26, py + 62);
+      } else if (sticker === 'newyear') {
+        ctx.fillStyle = 'rgba(13, 21, 46, 0.72)';
+        ctx.fillRect(px + photoW - 260, py + 22, 236, 48);
+        ctx.strokeStyle = 'rgba(255, 218, 134, 0.78)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(px + photoW - 260, py + 22, 236, 48);
+        ctx.fillStyle = '#ffe296';
+        ctx.font = '600 22px "Plus Jakarta Sans", system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('✦  NEW YEAR 2027  ✦', px + photoW - 142, py + 53);
+      } else if (sticker === 'sparkles') {
+        ctx.font = '38px serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('✨', px + 28, py + 58);
+        ctx.textAlign = 'right';
+        ctx.fillText('🌟', px + photoW - 28, py + photoH - 28);
+      }
+
       // Caption, player names & date stamp
       const darkText = frame === 'polaroid';
       ctx.fillStyle = darkText ? '#272433' : '#fff6e4';
-      ctx.font = 'italic 600 42px "Cormorant Garamond", Georgia, serif';
+      ctx.font = 'italic 600 44px "Cormorant Garamond", Georgia, serif';
       ctx.textAlign = 'center';
       ctx.fillText(
         caption.trim() || (players.length > 1 ? `${players.join(' & ')} under the stars` : 'Our Little Paradise'),
         targetW / 2,
-        py + photoH + 68,
+        py + photoH + 72,
       );
 
       const stamp = new Date().toLocaleString([], {
         dateStyle: 'medium',
         timeStyle: 'short',
       });
-      ctx.fillStyle = darkText ? 'rgba(54, 48, 68, 0.72)' : 'rgba(255, 224, 158, 0.8)';
+      ctx.fillStyle = darkText ? 'rgba(54, 48, 68, 0.72)' : 'rgba(255, 224, 158, 0.82)';
       ctx.font = '500 20px "Plus Jakarta Sans", system-ui, sans-serif';
       const namesLine = players.length > 0 ? `${players.join(' & ')}  ·  ${stamp}` : stamp;
-      ctx.fillText(namesLine, targetW / 2, py + photoH + 114);
+      ctx.fillText(namesLine, targetW / 2, py + photoH + 118);
 
       const dataUrl = canvas.toDataURL('image/png');
       canvas.toBlob((blob) => resolve({ dataUrl, blob }), 'image/png');
@@ -152,8 +208,10 @@ export function PhotoBoothModal({
   const [tab, setTab] = useState<'booth' | 'gallery'>('booth');
   const [frame, setFrame] = useState<PhotoFrameStyle>('polaroid');
   const [filter, setFilter] = useState<FilterPreset>('moonlit');
+  const [angle, setAngle] = useState<CameraAnglePreset>('couple');
+  const [sticker, setSticker] = useState<StickerPreset>('hearts');
+  const [zoomOffset, setZoomOffset] = useState(0);
   const [caption, setCaption] = useState('');
-  const [coupleFraming, setCoupleFraming] = useState(true);
   const [preview, setPreview] = useState<{ dataUrl: string; blob: Blob | null } | null>(null);
   const [countdownNum, setCountdownNum] = useState<number | null>(null);
   const [flashVisible, setFlashVisible] = useState(false);
@@ -162,9 +220,9 @@ export function PhotoBoothModal({
   const [gallery, setGallery] = useState<SavedIslandPhoto[]>([]);
   const [galleryLoading, setGalleryLoading] = useState(false);
 
-  // Sync camera framing smoothly toward both avatars when Photo Booth is open
+  // Live viewfinder camera framing without obscuring the 3D scene!
   useEffect(() => {
-    if (!isOpen || tab !== 'booth') {
+    if (!isOpen || tab !== 'booth' || preview) {
       inputState.photoBoothActive = false;
       inputState.coupleFrameTarget = null;
       return;
@@ -172,35 +230,42 @@ export function PhotoBoothModal({
 
     inputState.photoBoothActive = true;
     const partner = mp.remotes[0]?.state;
-    if (coupleFraming && partner) {
-      const mx = (playerTransform.x + partner.x) * 0.5;
-      const my = Math.max(playerTransform.y, partner.y);
-      const mz = (playerTransform.z + partner.z) * 0.5;
-      const sep = Math.hypot(playerTransform.x - partner.x, playerTransform.z - partner.z);
+    const mx = partner ? (playerTransform.x + partner.x) * 0.5 : playerTransform.x;
+    const my = partner ? Math.max(playerTransform.y, partner.y) : playerTransform.y;
+    const mz = partner ? (playerTransform.z + partner.z) * 0.5 : playerTransform.z;
+    const sep = partner ? Math.hypot(playerTransform.x - partner.x, playerTransform.z - partner.z) : 0;
+
+    if (angle === 'couple') {
       inputState.coupleFrameTarget = {
         x: mx,
         y: my,
         z: mz,
-        distance: Math.min(11.5, Math.max(5.8, sep * 1.45 + 4.4)),
+        distance: Math.min(12.5, Math.max(4.6, sep * 1.45 + 4.9 + zoomOffset)),
         yaw: 0.08,
       };
-    } else if (coupleFraming) {
+    } else if (angle === 'tower') {
       inputState.coupleFrameTarget = {
-        x: playerTransform.x,
-        y: playerTransform.y,
-        z: playerTransform.z,
-        distance: 6.4,
-        yaw: 0.14,
+        x: mx * 0.45,
+        y: my + 1.8,
+        z: mz * 0.45 + 2.0,
+        distance: Math.max(8.5, 16.5 + zoomOffset),
+        yaw: 0.02,
       };
     } else {
-      inputState.coupleFrameTarget = null;
+      inputState.coupleFrameTarget = {
+        x: 2.0,
+        y: 3.2,
+        z: 3.0,
+        distance: Math.max(24, 36 + zoomOffset * 1.8),
+        yaw: 0.36,
+      };
     }
 
     return () => {
       inputState.photoBoothActive = false;
       inputState.coupleFrameTarget = null;
     };
-  }, [isOpen, tab, coupleFraming, mp.remotes]);
+  }, [isOpen, tab, preview, angle, zoomOffset, mp.remotes]);
 
   const snapNow = useCallback(async () => {
     const raw = canvasCaptureBridge.captureDataUrl?.();
@@ -213,10 +278,10 @@ export function PhotoBoothModal({
 
     const activeFilter = FILTER_OPTIONS.find((f) => f.id === filter)?.css ?? 'none';
     const names = [mp.playerName || 'Traveler', ...mp.remotes.map((r) => r.state.name)];
-    const result = await compositePostcard(raw, frame, activeFilter, caption, names.slice(0, 4));
+    const result = await compositePostcard(raw, frame, activeFilter, sticker, caption, names.slice(0, 4));
     setPreview(result);
     setStatusMsg('');
-  }, [caption, filter, frame, mp.playerName, mp.remotes]);
+  }, [caption, filter, frame, sticker, mp.playerName, mp.remotes]);
 
   // Listen for synced 3-2-1 countdown triggered by either player!
   useEffect(() => {
@@ -305,9 +370,10 @@ export function PhotoBoothModal({
     }
   };
 
-  // Show synced countdown overlay globally even if partner didn't open the modal yet
   const showGlobalCountdown = countdownNum !== null;
   if (!isOpen && !showGlobalCountdown && !flashVisible) return null;
+
+  const isLiveViewfinder = isOpen && tab === 'booth' && !preview;
 
   return (
     <>
@@ -320,13 +386,147 @@ export function PhotoBoothModal({
         </div>
       )}
 
-      {isOpen && (
+      {/* Clean full-scene Live Viewfinder Dock so players can SEE themselves while framing! */}
+      {isLiveViewfinder && (
+        <div className="pb-viewfinder-layer" role="dialog" aria-label="Couple Photo Booth Viewfinder">
+          <div className="pb-brackets" aria-hidden="true">
+            <span className="pb-bracket tl" />
+            <span className="pb-bracket tr" />
+            <span className="pb-bracket bl" />
+            <span className="pb-bracket br" />
+          </div>
+
+          <div className="pb-dock">
+            <div className="mp-header">
+              <div className="mp-header-title">
+                <Camera size={16} />
+                <span>Couple Photo Booth</span>
+              </div>
+              <div className="pb-dock-top-actions">
+                <button type="button" className="pb-chip" onClick={() => setTab('gallery')}>
+                  <Images size={13} />
+                  <span>Gallery</span>
+                </button>
+                <button type="button" className="mp-close-btn" onClick={onClose} aria-label="Close photo booth">
+                  <X size={15} />
+                </button>
+              </div>
+            </div>
+
+            <div className="pb-dock-rows">
+              <div className="pb-chip-group">
+                <span className="pb-mini-label">Angle</span>
+                <div className="pb-chip-row">
+                  {ANGLE_OPTIONS.map((o) => (
+                    <button
+                      key={o.id}
+                      type="button"
+                      className={`pb-chip ${angle === o.id ? 'is-active' : ''}`}
+                      onClick={() => setAngle(o.id)}
+                    >
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="pb-chip-group">
+                <span className="pb-mini-label">Zoom</span>
+                <input
+                  type="range"
+                  min={-2.5}
+                  max={6}
+                  step={0.2}
+                  value={zoomOffset}
+                  onChange={(e) => setZoomOffset(Number(e.target.value))}
+                  className="pb-zoom-slider"
+                  aria-label="Camera zoom"
+                />
+              </div>
+
+              <div className="pb-chip-group">
+                <span className="pb-mini-label">Frame</span>
+                <div className="pb-chip-row">
+                  {FRAME_OPTIONS.map((o) => (
+                    <button
+                      key={o.id}
+                      type="button"
+                      className={`pb-chip ${frame === o.id ? 'is-active' : ''}`}
+                      onClick={() => setFrame(o.id)}
+                    >
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="pb-chip-group">
+                <span className="pb-mini-label">Mood</span>
+                <div className="pb-chip-row">
+                  {FILTER_OPTIONS.map((o) => (
+                    <button
+                      key={o.id}
+                      type="button"
+                      className={`pb-chip ${filter === o.id ? 'is-active' : ''}`}
+                      onClick={() => setFilter(o.id)}
+                    >
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="pb-chip-group">
+                <span className="pb-mini-label">Stamp</span>
+                <div className="pb-chip-row">
+                  {STICKER_OPTIONS.map((o) => (
+                    <button
+                      key={o.id}
+                      type="button"
+                      className={`pb-chip ${sticker === o.id ? 'is-active' : ''}`}
+                      onClick={() => setSticker(o.id)}
+                    >
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="pb-dock-footer">
+              <input
+                className="mp-input"
+                maxLength={80}
+                value={caption}
+                onChange={(e) => setCaption(e.target.value)}
+                placeholder={
+                  mp.remotes.length > 0
+                    ? `${mp.playerName} & ${mp.remotes[0].state.name} · New Year Night`
+                    : 'Write a keepsake caption…'
+                }
+              />
+              <button type="button" className="mp-btn-secondary pb-snap-btn" onClick={() => void snapNow()}>
+                <Camera size={15} />
+                <span>Snap</span>
+              </button>
+              <button type="button" className="mp-btn-primary pb-snap-btn" onClick={mp.triggerPhotoCountdown}>
+                <Sparkles size={15} />
+                <span>{mp.remotes.length > 0 ? '3-2-1 Together!' : '3-2-1'}</span>
+              </button>
+            </div>
+            {statusMsg && <p className="mp-status-note">{statusMsg}</p>}
+          </div>
+        </div>
+      )}
+
+      {/* Centered Postcard Preview or Shared Gallery Modal */}
+      {isOpen && !isLiveViewfinder && (
         <div className="pb-overlay" role="dialog" aria-label="Island Photo Booth">
           <div className="pb-modal">
             <div className="mp-header">
               <div className="mp-header-title">
                 <Camera size={17} />
-                <span>Couple Photo Booth</span>
+                <span>{tab === 'gallery' ? 'Shared Gallery' : 'Your Postcard Keepsake'}</span>
               </div>
               <button type="button" className="mp-close-btn" onClick={onClose} aria-label="Close photo booth">
                 <X size={16} />
@@ -340,7 +540,7 @@ export function PhotoBoothModal({
                 onClick={() => setTab('booth')}
               >
                 <Camera size={14} />
-                <span>Take Photo</span>
+                <span>Photo Booth</span>
               </button>
               <button
                 type="button"
@@ -352,111 +552,27 @@ export function PhotoBoothModal({
               </button>
             </div>
 
-            {tab === 'booth' ? (
-              <div className="pb-body">
-                {preview ? (
-                  <div className="pb-preview-wrap">
-                    <img src={preview.dataUrl} alt="Captured postcard preview" className="pb-preview-img" />
-                    <div className="pb-action-row">
-                      <button type="button" className="mp-btn-secondary" onClick={() => setPreview(null)}>
-                        Retake
-                      </button>
-                      <button type="button" className="mp-btn-primary" onClick={handleDownload}>
-                        <Download size={14} />
-                        <span>Download PNG</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="mp-btn-primary"
-                        disabled={saving}
-                        onClick={() => void handleSaveCloud()}
-                      >
-                        <CloudUpload size={14} />
-                        <span>{saving ? 'Saving…' : auth.user ? 'Save to Gallery' : 'Sign in to Save'}</span>
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <>
-                    <div className="pb-controls-grid">
-                      <div className="mp-section">
-                        <span className="mp-label">Frame Style</span>
-                        <div className="pb-chip-row">
-                          {FRAME_OPTIONS.map((opt) => (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              className={`pb-chip ${frame === opt.id ? 'is-active' : ''}`}
-                              onClick={() => setFrame(opt.id)}
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="mp-section">
-                        <span className="mp-label">Mood Filter</span>
-                        <div className="pb-chip-row">
-                          {FILTER_OPTIONS.map((opt) => (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              className={`pb-chip ${filter === opt.id ? 'is-active' : ''}`}
-                              onClick={() => setFilter(opt.id)}
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="mp-section">
-                      <label className="mp-label" htmlFor="pb-caption">
-                        Memory Caption
-                      </label>
-                      <input
-                        id="pb-caption"
-                        className="mp-input"
-                        maxLength={80}
-                        value={caption}
-                        onChange={(e) => setCaption(e.target.value)}
-                        placeholder={
-                          mp.remotes.length > 0
-                            ? `${mp.playerName} & ${mp.remotes[0].state.name} · New Year Night`
-                            : 'Under the moonlit palms…'
-                        }
-                      />
-                    </div>
-
-                    <label className="pb-toggle-row">
-                      <input
-                        type="checkbox"
-                        checked={coupleFraming}
-                        onChange={(e) => setCoupleFraming(e.target.checked)}
-                      />
-                      <Users size={14} />
-                      <span>Auto-frame {mp.remotes.length > 0 ? 'both players together' : 'portrait view'}</span>
-                    </label>
-
-                    <div className="pb-action-row">
-                      <button type="button" className="mp-btn-secondary" onClick={() => void snapNow()}>
-                        <Camera size={14} />
-                        <span>Snap Now</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="mp-btn-primary"
-                        onClick={mp.triggerPhotoCountdown}
-                      >
-                        <Sparkles size={14} />
-                        <span>{mp.remotes.length > 0 ? '3-2-1 Together!' : '3-2-1 Timer'}</span>
-                      </button>
-                    </div>
-                  </>
-                )}
-
+            {tab === 'booth' && preview ? (
+              <div className="pb-preview-wrap">
+                <img src={preview.dataUrl} alt="Captured postcard preview" className="pb-preview-img" />
+                <div className="pb-action-row">
+                  <button type="button" className="mp-btn-secondary" onClick={() => setPreview(null)}>
+                    Retake
+                  </button>
+                  <button type="button" className="mp-btn-primary" onClick={handleDownload}>
+                    <Download size={14} />
+                    <span>Download PNG</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="mp-btn-primary"
+                    disabled={saving}
+                    onClick={() => void handleSaveCloud()}
+                  >
+                    <CloudUpload size={14} />
+                    <span>{saving ? 'Saving…' : auth.user ? 'Save to Gallery' : 'Sign in to Save'}</span>
+                  </button>
+                </div>
                 {statusMsg && <p className="mp-status-note">{statusMsg}</p>}
               </div>
             ) : (

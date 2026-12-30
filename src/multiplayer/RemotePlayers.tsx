@@ -55,11 +55,11 @@ function RemotePeerAvatar({ peerId }: { peerId: string }): React.ReactElement | 
     if (!smoothPosRef.current) {
       smoothPosRef.current = { x: target.x, y: target.y, z: target.z, rotY: target.rotY };
     } else {
-      const k = 1 - Math.exp(-dt * 12);
+      const k = 1 - Math.exp(-dt * 9.5);
       smoothPosRef.current.x += (target.x - smoothPosRef.current.x) * k;
       smoothPosRef.current.y += (target.y - smoothPosRef.current.y) * k;
       smoothPosRef.current.z += (target.z - smoothPosRef.current.z) * k;
-      smoothPosRef.current.rotY += shortestAngleDelta(smoothPosRef.current.rotY, target.rotY) * k;
+      smoothPosRef.current.rotY += shortestAngleDelta(smoothPosRef.current.rotY, target.rotY) * (1 - Math.exp(-dt * 10.5));
     }
 
     groupRef.current.position.set(smoothPosRef.current.x, smoothPosRef.current.y, smoothPosRef.current.z);
@@ -70,7 +70,7 @@ function RemotePeerAvatar({ peerId }: { peerId: string }): React.ReactElement | 
     const activeBubble = rec.activeBubble && rec.activeBubble.expiresAt > now ? rec.activeBubble.text : null;
     const isHoldingWithLocal = multiplayerStore.handHoldPartnerId === peerId;
 
-    animRef.current.speed = target.speed;
+    animRef.current.speed += (target.speed - animRef.current.speed) * (1 - Math.exp(-dt * 10));
     animRef.current.isRunning = target.isRunning;
     animRef.current.isGrounded = target.isGrounded;
     animRef.current.isSitting = Boolean(target.isSitting);

@@ -7,7 +7,6 @@ import {
   HelpCircle,
   Image as ImageIcon,
   RotateCcw,
-  Sparkles,
   Users,
   Volume2,
   VolumeX,
@@ -30,8 +29,6 @@ interface HUDProps {
   onToggleMp: () => void;
   mpStatus: ConnectionStatus;
   playerCount: number;
-  fireworksActive: boolean;
-  onLaunchFireworks: () => void;
   onOpenPhotoBooth: () => void;
   onOpenAccount: () => void;
   signedIn: boolean;
@@ -57,6 +54,31 @@ function formatClock(date: Date): string {
   });
 }
 
+function pad2(n: number): string {
+  return String(Math.max(0, Math.floor(n))).padStart(2, '0');
+}
+
+/** Formats countdown to the next January 1, 00:00:00 local time as "DDd:HHh:MMm:SSs". */
+function formatNewYearCountdown(now: Date): string {
+  const year = now.getFullYear();
+  const isNewYearCelebration =
+    now.getMonth() === 0 && now.getDate() === 1 && now.getHours() === 0 && now.getMinutes() < 15;
+  if (isNewYearCelebration) {
+    return '00d:00h:00m:00s';
+  }
+
+  const targetYear = year + 1;
+  const target = new Date(targetYear, 0, 1, 0, 0, 0, 0).getTime();
+  const diffSec = Math.max(0, Math.floor((target - now.getTime()) / 1000));
+
+  const days = Math.floor(diffSec / 86400);
+  const hours = Math.floor((diffSec % 86400) / 3600);
+  const minutes = Math.floor((diffSec % 3600) / 60);
+  const seconds = diffSec % 60;
+
+  return `${pad2(days)}d:${pad2(hours)}h:${pad2(minutes)}m:${pad2(seconds)}s`;
+}
+
 export function HUD({
   biome,
   fps,
@@ -68,20 +90,24 @@ export function HUD({
   onToggleMp,
   mpStatus,
   playerCount,
-  fireworksActive,
-  onLaunchFireworks,
   onOpenPhotoBooth,
   onOpenAccount,
   signedIn,
   interactPrompt,
 }: HUDProps): React.ReactElement {
   const [clockText, setClockText] = useState(() => formatClock(new Date()));
+  const [countdownText, setCountdownText] = useState(() => formatNewYearCountdown(new Date()));
   const [audioOn, setAudioOn] = useState(false);
   const [showFps, setShowFps] = useState(false);
   const [showHints, setShowHints] = useState(true);
 
   useEffect(() => {
-    const id = window.setInterval(() => setClockText(formatClock(new Date())), 10000);
+    const tick = () => {
+      const now = new Date();
+      setCountdownText(formatNewYearCountdown(now));
+      setClockText(formatClock(now));
+    };
+    const id = window.setInterval(tick, 1000);
     return () => window.clearInterval(id);
   }, []);
 
@@ -120,6 +146,12 @@ export function HUD({
           </div>
         </div>
 
+        {/* Prominent New Year Countdown in exact DDd:HHh:MMm:SSs format */}
+        <div className="glass-pill hud-countdown" aria-label="Countdown to New Year">
+          <span className="hud-countdown-label">New Year</span>
+          <span className="hud-countdown-value">{countdownText}</span>
+        </div>
+
         <div className="hud-actions">
           <div className="glass-pill hud-clock" aria-label="Local island time">
             {clockText}
@@ -143,16 +175,6 @@ export function HUD({
             {mpStatus === 'connected' && (
               <span className="mp-hud-count">{playerCount}</span>
             )}
-          </button>
-
-          <button
-            type="button"
-            className={`glass-icon-btn ${fireworksActive ? 'is-active' : ''}`}
-            onClick={onLaunchFireworks}
-            aria-label="Launch fireworks"
-            title="Launch fireworks (runs automatically daily at 12:00 AM)"
-          >
-            <Sparkles size={17} />
           </button>
 
           <button
@@ -228,7 +250,7 @@ export function HUD({
         </div>
       </div>
 
-      {/* Contextual Interaction Pill (Sit on Bench / Photo Booth / Stand Up) */}
+      {/* Contextual Interaction Pill (Sit on Bench / Photo Booth / Hold Hands) */}
       {interactPrompt && (
         <div className="hud-interact-wrap">
           <button
@@ -258,7 +280,7 @@ export function HUD({
             <span className="hint-sep" aria-hidden="true">·</span>
             <span><kbd>Space</kbd> Hop</span>
             <span className="hint-sep" aria-hidden="true">·</span>
-            <span><kbd>E</kbd> Sit / Booth</span>
+            <span><kbd>E</kbd> Sit / Booth / Hold</span>
             <span className="hint-sep" aria-hidden="true">·</span>
             <span>Drag Orbit</span>
             <span className="hint-sep" aria-hidden="true">·</span>

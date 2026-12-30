@@ -22,7 +22,6 @@ export function App(): React.ReactElement {
   const [isMoving, setIsMoving] = useState(false);
   const [isRunning, setIsRunning] = useState(false);
   const [cameraMode, setCameraMode] = useState<CameraMode>('follow');
-  const [fireworksActive, setFireworksActive] = useState(false);
   const [interactPrompt, setInteractPrompt] = useState<InteractPrompt | null>(null);
 
   const mp = useMultiplayer();
@@ -99,7 +98,6 @@ export function App(): React.ReactElement {
               onOpenPhotoBooth={handleOpenPhotoBooth}
               onHoldHands={mp.requestHoldHands}
               onReleaseHands={mp.releaseHands}
-              onFireworksChange={setFireworksActive}
               onFpsSample={setFps}
             />
           </Canvas>
@@ -126,8 +124,6 @@ export function App(): React.ReactElement {
           }}
           mpStatus={mp.status}
           playerCount={mp.remotes.length + 1}
-          fireworksActive={fireworksActive}
-          onLaunchFireworks={() => mp.triggerFireworks(90)}
           onOpenPhotoBooth={handleOpenPhotoBooth}
           onOpenAccount={handleOpenAccount}
           signedIn={Boolean(auth.user)}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getBiome } from '../systems/islandMath';
 import { resolvePlayerPosition } from '../systems/collision';
-import { inputState, fireworksControl, playerTransform } from '../ui/useInputStore';
+import { inputState, playerTransform } from '../ui/useInputStore';
 import { LocalTabTransport } from './localTransport';
 import { multiplayerStore } from './multiplayerStore';
 import { PeerTransport } from './peerTransport';
@@ -75,7 +75,6 @@ export interface MultiplayerController {
   disconnect: () => void;
   sendChat: (text: string) => void;
   sendEmote: (type: EmoteType) => void;
-  triggerFireworks: (durationSec?: number) => void;
   triggerPhotoCountdown: () => void;
   teleportToRemote: (peerId: string) => void;
   inviteLink: string;
@@ -308,9 +307,6 @@ export function useMultiplayer(): MultiplayerController {
           } else if (packet.kind === 'emote') {
             multiplayerStore.setRemoteEmote(packet.payload.senderId, packet.payload.type);
             appendSystemMessage(`${packet.payload.senderName} sent a ${packet.payload.type}!`);
-          } else if (packet.kind === 'fireworks') {
-            fireworksControl.manualActiveUntil = Date.now() + packet.payload.durationSec * 1000;
-            appendSystemMessage(`${packet.payload.senderName} launched fireworks over the lagoon!`);
           } else if (packet.kind === 'photoCountdown') {
             setPhotoCountdownTarget(packet.payload.targetTs);
             appendSystemMessage(`${packet.payload.senderName} started a 3-2-1 couple photo!`);
@@ -455,24 +451,6 @@ export function useMultiplayer(): MultiplayerController {
     });
   }, []);
 
-  const triggerFireworks = useCallback(
-    (durationSec = 90) => {
-      fireworksControl.manualActiveUntil = Date.now() + durationSec * 1000;
-      const id = identityRef.current;
-      appendSystemMessage('Fireworks launched over the lagoon!');
-      transportRef.current?.send({
-        kind: 'fireworks',
-        payload: {
-          senderId: id.id,
-          senderName: id.name || 'Traveler',
-          durationSec,
-          ts: Date.now(),
-        },
-      });
-    },
-    [appendSystemMessage],
-  );
-
   const triggerPhotoCountdown = useCallback(() => {
     const targetTs = Date.now() + 3400;
     setPhotoCountdownTarget(targetTs);
@@ -565,7 +543,6 @@ export function useMultiplayer(): MultiplayerController {
     disconnect,
     sendChat,
     sendEmote,
-    triggerFireworks,
     triggerPhotoCountdown,
     teleportToRemote,
     inviteLink,

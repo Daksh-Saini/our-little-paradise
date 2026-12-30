@@ -325,7 +325,7 @@ export function MultiplayerPanel({ mp, isOpen, onClose }: MultiplayerPanelProps)
                   <li key={r.state.id} className="mp-player-item">
                     <span className="avatar-dot" style={{ backgroundColor: r.state.color }} />
                     <span className="mp-player-name">
-                      {r.state.name} {r.state.avatarType === 'girl' ? '👧' : '👦'}
+                      <span>{r.state.name} {r.state.avatarType === 'girl' ? '👧' : '👦'}</span>
                       <small>{ZONE_LABELS[r.state.biome]}</small>
                     </span>
                     <button

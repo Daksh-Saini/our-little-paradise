@@ -83,6 +83,8 @@ export function Player({
     x: SPAWN_POINT.x as number,
     y: getWalkableHeight(SPAWN_POINT.x, SPAWN_POINT.z),
     z: SPAWN_POINT.z as number,
+    vx: 0,
+    vz: 0,
     vy: 0,
     rotY: SPAWN_POINT.rotY as number,
     grounded: true,
@@ -158,6 +160,8 @@ export function Player({
       p.isSitting = false;
       p.benchId = null;
       p.seatIndex = null;
+      p.vx = 0;
+      p.vz = 0;
       p.x = inputState.teleportTarget.x;
       p.z = inputState.teleportTarget.z;
       p.y = getWalkableHeight(p.x, p.z);
@@ -264,6 +268,8 @@ export function Player({
         p.z = nearestSeat.z;
         p.y = nearestSeat.y;
         p.rotY = nearestSeat.rotY;
+        p.vx = 0;
+        p.vz = 0;
         p.vy = 0;
         p.grounded = true;
         p.isSitting = true;
@@ -343,43 +349,59 @@ export function Player({
 
     const prevX = p.x;
     const prevZ = p.z;
-    let nextX = prevX;
-    let nextZ = prevZ;
 
-    if (hasInput && !frozenForBooth) {
+    if (!p.isSitting && !frozenForBooth) {
+      // Smooth velocity acceleration / deceleration for silky organic movement
       const clampedMag = Math.min(1, inputMag);
-      nextX = prevX + moveDirX * moveSpeed * clampedMag * dt;
-      nextZ = prevZ + moveDirZ * moveSpeed * clampedMag * dt;
+      const targetVx = hasInput ? moveDirX * moveSpeed * clampedMag : 0;
+      const targetVz = hasInput ? moveDirZ * moveSpeed * clampedMag : 0;
 
-      const resolved = resolvePlayerPosition(prevX, prevZ, nextX, nextZ);
-      p.x = resolved.x;
-      p.z = resolved.z;
+      const accelRate = hasInput ? 11.5 : 13.0;
+      const blend = 1 - Math.exp(-accelRate * dt);
+      p.vx += (targetVx - p.vx) * blend;
+      p.vz += (targetVz - p.vz) * blend;
 
-      const targetRot = Math.atan2(moveDirX, moveDirZ);
-      p.rotY += shortestAngleDelta(p.rotY, targetRot) * Math.min(1, PHYSICS.turnSpeed * dt);
-    } else if (handPartnerId && !p.isSitting && !frozenForBooth) {
+      const velMag = Math.hypot(p.vx, p.vz);
+      if (velMag > 0.04) {
+        const resolved = resolvePlayerPosition(prevX, prevZ, prevX + p.vx * dt, prevZ + p.vz * dt);
+        p.x = resolved.x;
+        p.z = resolved.z;
+
+        const targetRot = hasInput ? Math.atan2(moveDirX, moveDirZ) : Math.atan2(p.vx, p.vz);
+        const turnBlend = 1 - Math.exp(-PHYSICS.turnSpeed * dt);
+        p.rotY += shortestAngleDelta(p.rotY, targetRot) * turnBlend;
+      } else {
+        p.vx = 0;
+        p.vz = 0;
+      }
+
       // Gentle coupled walk: when holding hands and standing still, glide shoulder-to-shoulder beside your partner!
-      const partner = multiplayerStore.remotes.get(handPartnerId)?.state;
-      if (partner && !partner.isSitting) {
-        const sideSign = multiplayerStore.handHoldSide === 'left' ? -1 : 1;
-        const sideDist = 1.12;
-        const rightAngle = partner.rotY - Math.PI / 2;
-        const goalX = partner.x + Math.sin(rightAngle) * sideDist * sideSign;
-        const goalZ = partner.z + Math.cos(rightAngle) * sideDist * sideSign;
-        const gap = Math.hypot(goalX - prevX, goalZ - prevZ);
-        if (gap > 0.14 && gap < 18) {
-          const k = Math.min(1, dt * 6.5);
-          const resolved = resolvePlayerPosition(
-            prevX,
-            prevZ,
-            prevX + (goalX - prevX) * k,
-            prevZ + (goalZ - prevZ) * k,
-          );
-          p.x = resolved.x;
-          p.z = resolved.z;
-          p.rotY += shortestAngleDelta(p.rotY, partner.rotY) * Math.min(1, dt * 8);
+      if (!hasInput && handPartnerId) {
+        const partner = multiplayerStore.remotes.get(handPartnerId)?.state;
+        if (partner && !partner.isSitting) {
+          const sideSign = multiplayerStore.handHoldSide === 'left' ? -1 : 1;
+          const sideDist = 1.12;
+          const rightAngle = partner.rotY - Math.PI / 2;
+          const goalX = partner.x + Math.sin(rightAngle) * sideDist * sideSign;
+          const goalZ = partner.z + Math.cos(rightAngle) * sideDist * sideSign;
+          const gap = Math.hypot(goalX - p.x, goalZ - p.z);
+          if (gap > 0.08 && gap < 18) {
+            const k = 1 - Math.exp(-7.5 * dt);
+            const resolved = resolvePlayerPosition(
+              p.x,
+              p.z,
+              p.x + (goalX - p.x) * k,
+              p.z + (goalZ - p.z) * k,
+            );
+            p.x = resolved.x;
+            p.z = resolved.z;
+            p.rotY += shortestAngleDelta(p.rotY, partner.rotY) * (1 - Math.exp(-8.5 * dt));
+          }
         }
       }
+    } else {
+      p.vx = 0;
+      p.vz = 0;
     }
 
     // Measure actual displacement speed (accounts for wall-sliding smoothly)
@@ -402,8 +424,8 @@ export function Player({
         p.grounded = true;
       }
     } else {
-      // Gently follow sloped hills, steps, and curved wooden bridges
-      p.y = THREE.MathUtils.lerp(p.y, groundY, Math.min(1, dt * 18));
+      // Silky exponential height follow on slopes, steps, and curved bridges
+      p.y = THREE.MathUtils.lerp(p.y, groundY, 1 - Math.exp(-16 * dt));
     }
 
     // 4. Write shared mutable transform for camera + animation + multiplayer

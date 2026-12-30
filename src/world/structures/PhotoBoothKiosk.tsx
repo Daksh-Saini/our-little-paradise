@@ -6,8 +6,49 @@ import { PHOTO_BOOTH_POS } from '../../config/worldLayout';
 import { getTerrainHeight } from '../../systems/islandMath';
 import { createRadialGlowTexture } from '../../systems/proceduralAssets';
 
+function createMarqueeSignTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    // Deep twilight velvet plaque
+    const grad = ctx.createLinearGradient(0, 0, 512, 128);
+    grad.addColorStop(0, '#2a1d38');
+    grad.addColorStop(0.5, '#3b2442');
+    grad.addColorStop(1, '#261a34');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 128);
+
+    // Ornamental gold frame
+    ctx.strokeStyle = '#f2c878';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(10, 10, 492, 108);
+
+    ctx.strokeStyle = 'rgba(255, 198, 214, 0.5)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(18, 18, 476, 92);
+
+    ctx.fillStyle = '#fff5e0';
+    ctx.font = '600 40px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('PHOTO BOOTH', 256, 56);
+
+    ctx.fillStyle = '#ffc0cf';
+    ctx.font = '500 20px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillText('✦  SNAP A MEMORY TOGETHER  ✦', 256, 92);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
 export function PhotoBoothKiosk(): React.ReactElement {
   const flashRef = useRef<THREE.Mesh>(null);
+  const balloonsRef = useRef<THREE.Group>(null);
+
   const glowTex = useMemo(
     () =>
       createRadialGlowTexture(
@@ -18,18 +59,25 @@ export function PhotoBoothKiosk(): React.ReactElement {
       ),
     [],
   );
+  const signTex = useMemo(() => createMarqueeSignTexture(), []);
 
   useEffect(() => {
     return () => {
       glowTex.dispose();
+      signTex.dispose();
     };
-  }, [glowTex]);
+  }, [glowTex, signTex]);
 
   useFrame((state) => {
-    if (!flashRef.current) return;
-    // Gentle twinkling camera lens glint inviting couples over
-    const pulse = Math.pow(Math.max(0, Math.sin(state.clock.elapsedTime * 1.15)), 18);
-    flashRef.current.scale.setScalar(0.75 + pulse * 0.85);
+    const t = state.clock.elapsedTime;
+    if (flashRef.current) {
+      const pulse = Math.pow(Math.max(0, Math.sin(t * 1.15)), 18);
+      flashRef.current.scale.setScalar(0.75 + pulse * 0.95);
+    }
+    if (balloonsRef.current) {
+      balloonsRef.current.position.y = 2.05 + Math.sin(t * 1.35) * 0.1;
+      balloonsRef.current.rotation.z = Math.sin(t * 0.9) * 0.05;
+    }
   });
 
   const y = getTerrainHeight(PHOTO_BOOTH_POS.x, PHOTO_BOOTH_POS.z);
@@ -40,60 +88,103 @@ export function PhotoBoothKiosk(): React.ReactElement {
       position={[PHOTO_BOOTH_POS.x, y, PHOTO_BOOTH_POS.z]}
       rotation={[0, PHOTO_BOOTH_POS.rotY, 0]}
     >
+      {/* Red-carpet runner inviting couples from the Lantern Path */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.032, 2.35]} receiveShadow>
+        <planeGeometry args={[1.35, 2.3]} />
+        <meshStandardMaterial color="#8c3b4c" flatShading roughness={0.95} />
+      </mesh>
+
       {/* Warm circular couple photo rug wide enough for 2 players side-by-side */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.04, 1.35]} receiveShadow>
-        <circleGeometry args={[1.65, 20]} />
-        <meshStandardMaterial color="#8f4a56" flatShading roughness={0.95} />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.04, 1.3]} receiveShadow>
+        <circleGeometry args={[1.82, 24]} />
+        <meshStandardMaterial color="#964253" flatShading roughness={0.95} />
       </mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.05, 1.35]} receiveShadow>
-        <ringGeometry args={[1.48, 1.62, 20]} />
-        <meshStandardMaterial color={PALETTE.towerGold} flatShading roughness={0.6} />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.05, 1.3]} receiveShadow>
+        <ringGeometry args={[1.64, 1.8, 24]} />
+        <meshStandardMaterial color={PALETTE.towerGold} flatShading roughness={0.55} />
       </mesh>
+
+      {/* Two subtle golden standing markers showing where Boy & Girl pose together */}
+      {[-0.56, 0.56].map((mx, i) => (
+        <mesh key={i} rotation={[-Math.PI / 2, 0, 0]} position={[mx, 0.055, 1.12]}>
+          <ringGeometry args={[0.2, 0.28, 12]} />
+          <meshBasicMaterial color={i === 0 ? '#ffd888' : '#ffb0c4'} transparent opacity={0.78} />
+        </mesh>
+      ))}
 
       {/* Low wooden platform base */}
       <mesh position={[0, 0.14, 0]} receiveShadow castShadow>
-        <boxGeometry args={[3.2, 0.28, 1.1]} />
+        <boxGeometry args={[3.45, 0.28, 1.15]} />
         <meshStandardMaterial color={PALETTE.woodDark} flatShading />
       </mesh>
 
-      {/* Back backdrop wall (cream with warm wood wainscoting) */}
-      <mesh position={[0, 1.55, -0.34]} castShadow receiveShadow>
-        <boxGeometry args={[2.95, 2.6, 0.2]} />
-        <meshStandardMaterial color={PALETTE.wallCream} flatShading roughness={0.85} />
+      {/* Romantic twilight-cream backdrop wall with gold wainscoting */}
+      <mesh position={[0, 1.62, -0.34]} castShadow receiveShadow>
+        <boxGeometry args={[3.15, 2.75, 0.2]} />
+        <meshStandardMaterial color="#f5ebdc" flatShading roughness={0.86} />
       </mesh>
       <mesh position={[0, 0.72, -0.22]}>
-        <boxGeometry args={[2.92, 0.9, 0.08]} />
+        <boxGeometry args={[3.12, 0.92, 0.08]} />
         <meshStandardMaterial color={PALETTE.woodMid} flatShading />
       </mesh>
+      <mesh position={[0, 1.19, -0.18]}>
+        <boxGeometry args={[3.16, 0.08, 0.1]} />
+        <meshStandardMaterial color={PALETTE.towerGold} flatShading metalness={0.4} roughness={0.4} />
+      </mesh>
+
+      {/* Draped burgundy velvet side curtains framing the backdrop */}
+      {[-1.22, 1.22].map((cx, i) => (
+        <group key={i} position={[cx, 1.62, -0.14]}>
+          <mesh castShadow>
+            <boxGeometry args={[0.42, 2.55, 0.22]} />
+            <meshStandardMaterial color="#873549" flatShading roughness={0.92} />
+          </mesh>
+          {/* Gold tieback sash */}
+          <mesh position={[i === 0 ? -0.05 : 0.05, -0.2, 0.06]}>
+            <boxGeometry args={[0.46, 0.09, 0.26]} />
+            <meshStandardMaterial color={PALETTE.towerGold} flatShading />
+          </mesh>
+        </group>
+      ))}
 
       {/* Twin vertical timber frame posts */}
-      {[-1.48, 1.48].map((px) => (
-        <mesh key={px} position={[px, 1.68, -0.2]} castShadow>
-          <boxGeometry args={[0.2, 3.05, 0.26]} />
+      {[-1.58, 1.58].map((px) => (
+        <mesh key={px} position={[px, 1.78, -0.2]} castShadow>
+          <boxGeometry args={[0.22, 3.28, 0.28]} />
           <meshStandardMaterial color={PALETTE.woodDark} flatShading />
         </mesh>
       ))}
 
-      {/* Striped romantic coral-and-cream marquee canopy */}
-      {[-1.25, -0.75, -0.25, 0.25, 0.75, 1.25].map((sx, idx) => (
-        <mesh key={idx} position={[sx, 3.12, -0.02]} rotation={[0.18, 0, 0]} castShadow>
-          <boxGeometry args={[0.48, 0.14, 0.95]} />
-          <meshStandardMaterial color={idx % 2 === 0 ? '#d8666a' : '#fff2dc'} flatShading />
+      {/* Vintage painted marquee sign ("PHOTO BOOTH") */}
+      <mesh position={[0, 3.04, 0.16]} castShadow>
+        <boxGeometry args={[2.86, 0.72, 0.14]} />
+        <meshStandardMaterial color={PALETTE.woodDark} flatShading />
+      </mesh>
+      <mesh position={[0, 3.04, 0.24]}>
+        <planeGeometry args={[2.72, 0.64]} />
+        <meshBasicMaterial map={signTex} fog={false} />
+      </mesh>
+
+      {/* Striped romantic coral-and-cream canopy roof */}
+      {[-1.35, -0.81, -0.27, 0.27, 0.81, 1.35].map((sx, idx) => (
+        <mesh key={idx} position={[sx, 3.46, -0.02]} rotation={[0.18, 0, 0]} castShadow>
+          <boxGeometry args={[0.52, 0.14, 1.05]} />
+          <meshStandardMaterial color={idx % 2 === 0 ? '#cf5b62' : '#fff3e0'} flatShading />
         </mesh>
       ))}
 
-      {/* Marquee warm fairy bulbs along the top beam */}
-      {[-1.18, -0.72, -0.24, 0.24, 0.72, 1.18].map((bx, idx) => (
-        <group key={idx} position={[bx, 2.86, 0.26]}>
+      {/* Marquee warm fairy bulbs lining the sign beam */}
+      {[-1.35, -0.9, -0.45, 0, 0.45, 0.9, 1.35].map((bx, idx) => (
+        <group key={idx} position={[bx, 2.66, 0.28]}>
           <mesh>
-            <sphereGeometry args={[0.075, 6, 6]} />
+            <sphereGeometry args={[0.072, 6, 6]} />
             <meshBasicMaterial color={idx % 2 === 0 ? PALETTE.warmBulb : PALETTE.fairyRose} fog={false} />
           </mesh>
           <sprite scale={[0.72, 0.72, 1]}>
             <spriteMaterial
               map={glowTex}
               transparent
-              opacity={0.48}
+              opacity={0.45}
               depthWrite={false}
               blending={THREE.AdditiveBlending}
             />
@@ -101,8 +192,8 @@ export function PhotoBoothKiosk(): React.ReactElement {
         </group>
       ))}
 
-      {/* Cute low-poly heart emblem atop the booth sign */}
-      <group position={[0, 3.55, 0.04]} scale={0.72}>
+      {/* Cute warm low-poly heart emblem atop the marquee */}
+      <group position={[0, 3.92, 0.06]} scale={0.78}>
         <mesh position={[-0.22, 0.12, 0]} rotation={[0, 0, Math.PI / 4]}>
           <boxGeometry args={[0.42, 0.42, 0.18]} />
           <meshBasicMaterial color="#ff96b0" fog={false} />
@@ -117,38 +208,76 @@ export function PhotoBoothKiosk(): React.ReactElement {
         </mesh>
       </group>
 
-      {/* Cute decorative glowing blossoms framing both backdrop edges */}
+      {/* Soft warm spotlight illuminating couples standing on the photo rug */}
+      <pointLight position={[0, 2.6, 1.4]} color="#ffe0ad" intensity={10} distance={8.5} decay={1.8} />
+
+      {/* Gently bobbing romantic balloon bouquet tied beside the booth */}
+      <group ref={balloonsRef} position={[-1.92, 2.05, 0.2]}>
+        {[
+          { x: -0.12, y: 0.22, z: 0.05, col: '#ff94b0' },
+          { x: 0.18, y: 0.34, z: -0.06, col: '#ffd27a' },
+          { x: 0.04, y: 0.02, z: 0.12, col: '#c7a4f0' },
+        ].map((b, i) => (
+          <group key={i} position={[b.x, b.y, b.z]}>
+            <mesh>
+              <dodecahedronGeometry args={[0.24, 0]} />
+              <meshStandardMaterial color={b.col} flatShading roughness={0.5} />
+            </mesh>
+            <mesh position={[0, -0.58, 0]}>
+              <cylinderGeometry args={[0.01, 0.01, 0.9, 4]} />
+              <meshBasicMaterial color="#f5ebd6" />
+            </mesh>
+          </group>
+        ))}
+      </group>
+
+      {/* Decorative glowing floral garlands framing backdrop corners */}
       {[
-        [-1.15, 1.95, -0.16],
-        [-1.25, 1.45, -0.14],
-        [1.15, 1.9, -0.16],
-        [1.24, 1.4, -0.14],
+        [-1.12, 2.25, -0.05],
+        [-0.95, 2.42, -0.05],
+        [1.12, 2.25, -0.05],
+        [0.95, 2.42, -0.05],
       ].map(([fx, fy, fz], idx) => (
         <mesh key={idx} position={[fx, fy, fz]}>
-          <octahedronGeometry args={[0.18, 0]} />
+          <octahedronGeometry args={[0.16, 0]} />
           <meshStandardMaterial color={idx % 2 === 0 ? PALETTE.blossomPink : PALETTE.blossomGold} flatShading />
         </mesh>
       ))}
 
-      {/* Vintage tripod camera stand facing the couple photo rug */}
-      <group position={[0, 0, 3.05]} rotation={[0, Math.PI, 0]}>
+      {/* Upgraded vintage brass-trimmed tripod camera facing the couple rug */}
+      <group position={[0, 0, 3.2]} rotation={[0, Math.PI, 0]}>
         {[0, 2.09, 4.19].map((a, i) => (
-          <mesh key={i} position={[Math.cos(a) * 0.24, 0.65, Math.sin(a) * 0.24]} rotation={[Math.sin(a) * 0.22, 0, -Math.cos(a) * 0.22]}>
-            <cylinderGeometry args={[0.03, 0.04, 1.38, 5]} />
+          <mesh
+            key={i}
+            position={[Math.cos(a) * 0.25, 0.66, Math.sin(a) * 0.25]}
+            rotation={[Math.sin(a) * 0.22, 0, -Math.cos(a) * 0.22]}
+          >
+            <cylinderGeometry args={[0.03, 0.042, 1.4, 5]} />
             <meshStandardMaterial color={PALETTE.woodDark} flatShading />
           </mesh>
         ))}
-        <mesh position={[0, 1.38, 0]} castShadow>
-          <boxGeometry args={[0.46, 0.34, 0.34]} />
-          <meshStandardMaterial color="#2a2d3e" flatShading />
+        {/* Camera body */}
+        <mesh position={[0, 1.4, 0]} castShadow>
+          <boxGeometry args={[0.52, 0.36, 0.38]} />
+          <meshStandardMaterial color="#272b3d" flatShading />
         </mesh>
-        <mesh position={[0, 1.38, 0.2]} rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.11, 0.13, 0.14, 10]} />
-          <meshStandardMaterial color={PALETTE.towerGold} metalness={0.6} roughness={0.3} />
+        {/* Top brass rangefinder plate */}
+        <mesh position={[0, 1.61, 0]}>
+          <boxGeometry args={[0.48, 0.07, 0.32]} />
+          <meshStandardMaterial color={PALETTE.towerGold} metalness={0.62} roughness={0.32} />
         </mesh>
-        {/* Subtle camera shutter glint */}
-        <mesh ref={flashRef} position={[0.15, 1.5, 0.22]}>
-          <octahedronGeometry args={[0.075, 0]} />
+        {/* Brass lens barrel + dark glass */}
+        <mesh position={[0, 1.39, 0.22]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[0.12, 0.14, 0.16, 12]} />
+          <meshStandardMaterial color={PALETTE.towerGold} metalness={0.65} roughness={0.28} />
+        </mesh>
+        <mesh position={[0, 1.39, 0.31]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[0.09, 0.09, 0.02, 12]} />
+          <meshBasicMaterial color="#17243e" />
+        </mesh>
+        {/* Subtle pulsing camera shutter flash glint */}
+        <mesh ref={flashRef} position={[0.18, 1.54, 0.22]}>
+          <octahedronGeometry args={[0.08, 0]} />
           <meshBasicMaterial color="#fff8d6" fog={false} />
         </mesh>
       </group>
