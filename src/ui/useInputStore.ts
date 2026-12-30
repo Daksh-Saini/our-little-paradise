@@ -24,7 +24,15 @@ export interface SharedInputState {
 
   // Photo Booth couple framing override (set when Photo Booth modal is open)
   photoBoothActive: boolean;
-  coupleFrameTarget: { x: number; y: number; z: number; distance: number; yaw: number } | null;
+  coupleFrameTarget: {
+    x: number;
+    y: number;
+    z: number;
+    distance: number;
+    yaw: number;
+    targetOffsetY?: number;
+    camOffsetY?: number;
+  } | null;
 }
 
 export const inputState: SharedInputState = {

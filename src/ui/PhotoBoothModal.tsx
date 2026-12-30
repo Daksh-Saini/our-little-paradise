@@ -8,6 +8,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { PHOTO_BOOTH_POS } from '../config/worldLayout';
 import type { MultiplayerController } from '../multiplayer/useMultiplayer';
 import {
   deleteIslandPhoto,
@@ -220,6 +221,14 @@ export function PhotoBoothModal({
   const [gallery, setGallery] = useState<SavedIslandPhoto[]>([]);
   const [galleryLoading, setGalleryLoading] = useState(false);
 
+  // Reset stale preview when modal closes so reopening always shows the live viewfinder
+  useEffect(() => {
+    if (!isOpen) {
+      setPreview(null);
+      setStatusMsg('');
+    }
+  }, [isOpen]);
+
   // Live viewfinder camera framing without obscuring the 3D scene!
   useEffect(() => {
     if (!isOpen || tab !== 'booth' || preview) {
@@ -230,26 +239,64 @@ export function PhotoBoothModal({
 
     inputState.photoBoothActive = true;
     const partner = mp.remotes[0]?.state;
-    const mx = partner ? (playerTransform.x + partner.x) * 0.5 : playerTransform.x;
-    const my = partner ? Math.max(playerTransform.y, partner.y) : playerTransform.y;
-    const mz = partner ? (playerTransform.z + partner.z) * 0.5 : playerTransform.z;
-    const sep = partner ? Math.hypot(playerTransform.x - partner.x, playerTransform.z - partner.z) : 0;
+    const partnerNear =
+      partner !== undefined && Math.hypot(playerTransform.x - partner.x, playerTransform.z - partner.z) < 8.5;
+    const mx = partnerNear ? (playerTransform.x + partner.x) * 0.5 : playerTransform.x;
+    const my = partnerNear ? Math.max(playerTransform.y, partner.y) : playerTransform.y;
+    const mz = partnerNear ? (playerTransform.z + partner.z) * 0.5 : playerTransform.z;
+    const sep = partnerNear ? Math.hypot(playerTransform.x - partner.x, playerTransform.z - partner.z) : 0;
+
+    // Aim camera straight at the front of the character's face (local +Z -> world (sin(rotY), cos(rotY))).
+    // At the Photo Booth kiosk, pose facing outward toward the tripod lens with the backdrop behind.
+    const boothDist = Math.hypot(
+      playerTransform.x - PHOTO_BOOTH_POS.x,
+      playerTransform.z - PHOTO_BOOTH_POS.z,
+    );
+    let frontYaw = playerTransform.rotY;
+    const isAtKiosk = !playerTransform.isSitting && boothDist < 4.5;
+    if (isAtKiosk) {
+      frontYaw = PHOTO_BOOTH_POS.rotY;
+    } else if (partnerNear) {
+      const sx = Math.sin(playerTransform.rotY) + Math.sin(partner.rotY);
+      const cz = Math.cos(playerTransform.rotY) + Math.cos(partner.rotY);
+      if (Math.hypot(sx, cz) > 0.25) {
+        frontYaw = Math.atan2(sx, cz);
+      }
+    }
+    const sitDrop = playerTransform.isSitting ? 0.25 : 0;
 
     if (angle === 'couple') {
-      inputState.coupleFrameTarget = {
-        x: mx,
-        y: my,
-        z: mz,
-        distance: Math.min(12.5, Math.max(4.6, sep * 1.45 + 4.9 + zoomOffset)),
-        yaw: 0.08,
-      };
+      if (isAtKiosk) {
+        // Stay inside the red-carpet tripod line so the promenade lamp post stays behind the lens
+        inputState.coupleFrameTarget = {
+          x: mx,
+          y: my,
+          z: mz,
+          distance: Math.min(8.5, Math.max(1.9, sep * 0.45 + 2.15 + zoomOffset * 0.5)),
+          yaw: frontYaw,
+          targetOffsetY: 1.48,
+          camOffsetY: 1.62,
+        };
+      } else {
+        inputState.coupleFrameTarget = {
+          x: mx,
+          y: my,
+          z: mz,
+          distance: Math.min(12.5, Math.max(2.6, sep * 1.25 + 3.15 + zoomOffset)),
+          yaw: frontYaw,
+          targetOffsetY: 1.26 - sitDrop,
+          camOffsetY: 1.68 - sitDrop,
+        };
+      }
     } else if (angle === 'tower') {
       inputState.coupleFrameTarget = {
-        x: mx * 0.45,
-        y: my + 1.8,
-        z: mz * 0.45 + 2.0,
+        x: mx * 0.65,
+        y: my,
+        z: mz * 0.65,
         distance: Math.max(8.5, 16.5 + zoomOffset),
-        yaw: 0.02,
+        yaw: frontYaw,
+        targetOffsetY: 1.85 - sitDrop,
+        camOffsetY: 2.35 - sitDrop,
       };
     } else {
       inputState.coupleFrameTarget = {

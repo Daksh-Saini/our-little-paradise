@@ -150,14 +150,20 @@ export function FollowCamera(): null {
     }
 
     if (inputState.coupleFrameTarget) {
-      // Smooth romantic framing for the 2-player Photo Booth (shows both avatars + Clock Tower / Moon / Fireworks!)
+      // Smooth front-facing portrait framing for the Photo Booth (eye-level on characters' faces!)
       const cf = inputState.coupleFrameTarget;
-      desiredTarget.current.set(cf.x, cf.y + 1.55, cf.z);
+      const targetOffsetY = cf.targetOffsetY ?? 1.55;
+      const camOffsetY = cf.camOffsetY ?? 2.35;
+      desiredTarget.current.set(cf.x, cf.y + targetOffsetY, cf.z);
       desiredPos.current.set(
         cf.x + Math.sin(cf.yaw) * cf.distance,
-        cf.y + 2.35,
+        cf.y + camOffsetY,
         cf.z + Math.cos(cf.yaw) * cf.distance,
       );
+      const groundAtCam = Math.max(0.25, getTerrainHeight(desiredPos.current.x, desiredPos.current.z));
+      if (desiredPos.current.y < groundAtCam + 0.65) {
+        desiredPos.current.y = groundAtCam + 0.65;
+      }
     } else if (cameraRigState.mode === 'overview') {
       // Sweeping romantic postcard panorama framing the entire night island, pier, bridge, gazebo & lighthouse
       cameraRigState.overviewAngle += dt * 0.12;

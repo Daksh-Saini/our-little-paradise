@@ -402,6 +402,10 @@ export function Player({
     } else {
       p.vx = 0;
       p.vz = 0;
+      // When posing at the Photo Booth kiosk, face outward toward the tripod camera (backdrop behind!)
+      if (frozenForBooth && !p.isSitting && boothDist < 4.5) {
+        p.rotY += shortestAngleDelta(p.rotY, PHOTO_BOOTH_POS.rotY) * (1 - Math.exp(-10 * dt));
+      }
     }
 
     // Measure actual displacement speed (accounts for wall-sliding smoothly)

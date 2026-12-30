@@ -5,6 +5,7 @@ import { PALETTE } from '../../config/theme';
 import { PHOTO_BOOTH_POS } from '../../config/worldLayout';
 import { getTerrainHeight } from '../../systems/islandMath';
 import { createRadialGlowTexture } from '../../systems/proceduralAssets';
+import { inputState } from '../../ui/useInputStore';
 
 function createMarqueeSignTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -48,6 +49,7 @@ function createMarqueeSignTexture(): THREE.CanvasTexture {
 export function PhotoBoothKiosk(): React.ReactElement {
   const flashRef = useRef<THREE.Mesh>(null);
   const balloonsRef = useRef<THREE.Group>(null);
+  const tripodRef = useRef<THREE.Group>(null);
 
   const glowTex = useMemo(
     () =>
@@ -77,6 +79,9 @@ export function PhotoBoothKiosk(): React.ReactElement {
     if (balloonsRef.current) {
       balloonsRef.current.position.y = 2.05 + Math.sin(t * 1.35) * 0.1;
       balloonsRef.current.rotation.z = Math.sin(t * 0.9) * 0.05;
+    }
+    if (tripodRef.current) {
+      tripodRef.current.visible = !inputState.photoBoothActive;
     }
   });
 
@@ -245,7 +250,7 @@ export function PhotoBoothKiosk(): React.ReactElement {
       ))}
 
       {/* Upgraded vintage brass-trimmed tripod camera facing the couple rug */}
-      <group position={[0, 0, 3.2]} rotation={[0, Math.PI, 0]}>
+      <group ref={tripodRef} position={[0, 0, 3.2]} rotation={[0, Math.PI, 0]}>
         {[0, 2.09, 4.19].map((a, i) => (
           <mesh
             key={i}
