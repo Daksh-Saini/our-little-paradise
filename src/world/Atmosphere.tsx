@@ -5,6 +5,7 @@ import { PALETTE } from '../config/theme';
 import { STRING_LIGHT_SPANS } from '../config/worldLayout';
 import { createRadialGlowTexture, createRng } from '../systems/proceduralAssets';
 import { getTerrainHeight } from '../systems/islandMath';
+import { skyCycleState } from '../systems/skyCycle';
 
 const FIREFLY_COUNT = 54;
 
@@ -38,6 +39,7 @@ const FLOATING_LANTERNS: ReadonlyArray<FloatingLanternSpec> = [
 
 export function Atmosphere(): React.ReactElement {
   const fireflyMeshRef = useRef<THREE.InstancedMesh>(null);
+  const fireflyMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const lanternsRef = useRef<THREE.Group>(null);
   const dummy = useMemo(() => new THREE.Object3D(), []);
 
@@ -125,25 +127,33 @@ export function Atmosphere(): React.ReactElement {
 
   useFrame((state) => {
     const t = state.clock.elapsedTime;
+    const nightG = skyCycleState.nightGlow;
 
-    // Update instanced fireflies with zero allocations
+    if (fireflyMatRef.current) {
+      fireflyMatRef.current.opacity = nightG;
+    }
+
+    // Update instanced fireflies with zero allocations (fade gently during sunny daytime)
     const mesh = fireflyMeshRef.current;
     if (mesh) {
-      for (let i = 0; i < fireflies.length; i++) {
-        const f = fireflies[i];
-        const a = t * f.speed + f.phase;
-        const pulse = 0.55 + 0.45 * Math.sin(t * 2.6 + f.phase * 2.1);
-        const s = 0.04 + pulse * 0.038;
-        dummy.position.set(
-          f.baseX + Math.sin(a) * f.radius,
-          f.baseY + Math.sin(a * 1.7 + f.phase) * 0.45,
-          f.baseZ + Math.cos(a * 0.85) * f.radius,
-        );
-        dummy.scale.set(s, s, s);
-        dummy.updateMatrix();
-        mesh.setMatrixAt(i, dummy.matrix);
+      mesh.visible = nightG > 0.06;
+      if (mesh.visible) {
+        for (let i = 0; i < fireflies.length; i++) {
+          const f = fireflies[i];
+          const a = t * f.speed + f.phase;
+          dummy.position.set(
+            f.baseX + Math.sin(a) * f.radius,
+            f.baseY + Math.sin(a * 1.7 + f.phase) * 0.45,
+            f.baseZ + Math.cos(a * 0.85) * f.radius,
+          );
+          const pulse = 0.55 + 0.45 * Math.sin(t * 2.6 + f.phase * 2.1);
+          const s = (0.04 + pulse * 0.038) * Math.min(1, nightG * 1.2);
+          dummy.scale.set(s, s, s);
+          dummy.updateMatrix();
+          mesh.setMatrixAt(i, dummy.matrix);
+        }
+        mesh.instanceMatrix.needsUpdate = true;
       }
-      mesh.instanceMatrix.needsUpdate = true;
     }
 
     // Gently bob floating water lanterns along the shoreline & lagoon
@@ -166,7 +176,7 @@ export function Atmosphere(): React.ReactElement {
       {/* Drifting golden fireflies */}
       <instancedMesh ref={fireflyMeshRef} args={[undefined, undefined, fireflies.length]} frustumCulled={false}>
         <octahedronGeometry args={[1, 0]} />
-        <meshBasicMaterial color={PALETTE.firefly} fog={false} />
+        <meshBasicMaterial ref={fireflyMatRef} color={PALETTE.firefly} transparent fog={false} />
       </instancedMesh>
 
       {/* Romantic fairy string lights overhead */}

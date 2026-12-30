@@ -5,11 +5,14 @@ import { PALETTE } from '../../config/theme';
 import { BENCHES, CAMPFIRE_POS, LAMPS } from '../../config/worldLayout';
 import { getTerrainHeight } from '../../systems/islandMath';
 import { createRadialGlowTexture } from '../../systems/proceduralAssets';
+import { skyCycleState } from '../../systems/skyCycle';
 
 export function Props(): React.ReactElement {
   const flameOuterRef = useRef<THREE.Mesh>(null);
   const flameInnerRef = useRef<THREE.Mesh>(null);
   const fireLightRef = useRef<THREE.PointLight>(null);
+  const lampLightsRef = useRef<Array<THREE.PointLight | null>>([]);
+  const lampGlowMatsRef = useRef<Array<THREE.SpriteMaterial | null>>([]);
 
   const glowTex = useMemo(
     () =>
@@ -42,6 +45,7 @@ export function Props(): React.ReactElement {
 
   useFrame((state) => {
     const t = state.clock.elapsedTime;
+    const nightG = skyCycleState.nightGlow;
     const flicker = 0.88 + Math.sin(t * 9.5) * 0.1 + Math.sin(t * 15.2) * 0.06;
     if (flameOuterRef.current) {
       flameOuterRef.current.scale.set(0.95 + (flicker - 0.9) * 0.6, flicker * 1.15, 0.95 + (flicker - 0.9) * 0.6);
@@ -52,7 +56,15 @@ export function Props(): React.ReactElement {
       flameInnerRef.current.rotation.y = -t * 1.9;
     }
     if (fireLightRef.current) {
-      fireLightRef.current.intensity = 15 + Math.sin(t * 8.2) * 3.0;
+      fireLightRef.current.intensity = (15 + Math.sin(t * 8.2) * 3.0) * (0.25 + 0.75 * nightG);
+    }
+    for (let i = 0; i < lampLightsRef.current.length; i++) {
+      const l = lampLightsRef.current[i];
+      if (l) l.intensity = 14 * nightG;
+    }
+    for (let i = 0; i < lampGlowMatsRef.current.length; i++) {
+      const m = lampGlowMatsRef.current[i];
+      if (m) m.opacity = 0.52 * nightG;
     }
   });
 
@@ -61,7 +73,7 @@ export function Props(): React.ReactElement {
   return (
     <group name="island-props">
       {/* === 1. Warm Glowing Streetlights & Pier Bollards === */}
-      {LAMPS.map((lamp) => {
+      {LAMPS.map((lamp, idx) => {
         const y = lamp.baseY ?? getTerrainHeight(lamp.x, lamp.z);
         if (lamp.variant === 'bollard') {
           return (
@@ -120,6 +132,9 @@ export function Props(): React.ReactElement {
             {/* Soft warm radial glow halo (zero shadow cost!) */}
             <sprite position={[0, 3.22, 0]} scale={[3.4, 3.4, 1]}>
               <spriteMaterial
+                ref={(el) => {
+                  lampGlowMatsRef.current[idx] = el;
+                }}
                 map={glowTex}
                 transparent
                 opacity={0.52}
@@ -140,7 +155,16 @@ export function Props(): React.ReactElement {
             </mesh>
             {/* Limited dynamic point lights only on hero plaza lamps for high mobile FPS */}
             {lamp.castDynamicLight && (
-              <pointLight position={[0, 3.1, 0]} color="#ffc873" intensity={14} distance={14} decay={1.8} />
+              <pointLight
+                ref={(el) => {
+                  lampLightsRef.current[idx] = el;
+                }}
+                position={[0, 3.1, 0]}
+                color="#ffc873"
+                intensity={14}
+                distance={14}
+                decay={1.8}
+              />
             )}
           </group>
         );

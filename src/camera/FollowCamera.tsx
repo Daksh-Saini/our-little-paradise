@@ -13,9 +13,9 @@ export const cameraRigState: {
   mode: CameraMode;
   overviewAngle: number;
 } = {
-  yaw: 0.0, // South of player looking North (-Z) toward Clock Tower & Moon!
-  pitch: 0.11,
-  distance: 13.8,
+  yaw: 0.0, // South of player looking North (-Z) toward Clock Tower & Sun/Moon!
+  pitch: 0.06,
+  distance: 15.2,
   mode: 'follow',
   overviewAngle: 0.56,
 };
@@ -38,8 +38,8 @@ export function FollowCamera(): null {
     };
   }, [gl, scene, camera]);
   const keysRef = useRef<Set<string>>(new Set());
-  const smoothTarget = useRef(new THREE.Vector3(playerTransform.x, playerTransform.y + 3.0, playerTransform.z));
-  const smoothPos = useRef(new THREE.Vector3(0, 5.4, 29.2));
+  const smoothTarget = useRef(new THREE.Vector3(playerTransform.x, playerTransform.y + 4.1, playerTransform.z));
+  const smoothPos = useRef(new THREE.Vector3(0, 5.5, 31.6));
   const desiredPos = useRef(new THREE.Vector3());
   const desiredTarget = useRef(new THREE.Vector3());
   const initializedRef = useRef(false);
@@ -144,8 +144,8 @@ export function FollowCamera(): null {
     if (inputState.resetCameraQueued) {
       cameraRigState.mode = 'follow';
       cameraRigState.yaw = playerTransform.rotY - Math.PI;
-      cameraRigState.pitch = 0.11;
-      cameraRigState.distance = 13.8;
+      cameraRigState.pitch = 0.06;
+      cameraRigState.distance = 15.2;
       inputState.resetCameraQueued = false;
     }
 
@@ -170,10 +170,10 @@ export function FollowCamera(): null {
       const sinPitch = Math.sin(cameraRigState.pitch);
       const dist = cameraRigState.distance;
 
-      // Focus slightly above player for grand cinematic framing of Clock Tower, spire, palms, fairy lights & Moon
+      // Focus slightly above player so the full Clock Tower Countdown Crown + spire + Sun/Moon fit cleanly!
       desiredTarget.current.set(
         playerTransform.x,
-        playerTransform.y + 3.35,
+        playerTransform.y + 4.1,
         playerTransform.z,
       );
       desiredPos.current.set(

@@ -15,6 +15,13 @@ import type { BiomeType, CameraMode } from '../types/world';
 import type { ConnectionStatus } from '../multiplayer/types';
 import type { InteractPrompt } from '../player/Player';
 import { ambientAudio } from '../systems/ambientAudio';
+import {
+  formatIstClock,
+  formatNewYearCountdownIst,
+  getEffectiveIstHour,
+  getTimePhaseLabel,
+  istClockControl,
+} from '../systems/istTime';
 import { cameraRigState } from '../camera/FollowCamera';
 import { inputState } from './useInputStore';
 
@@ -47,38 +54,6 @@ const BIOME_LABELS: Record<BiomeType, string> = {
   pier: 'Starlight Pier',
 };
 
-function formatClock(date: Date): string {
-  return date.toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
-function pad2(n: number): string {
-  return String(Math.max(0, Math.floor(n))).padStart(2, '0');
-}
-
-/** Formats countdown to the next January 1, 00:00:00 local time as "DDd:HHh:MMm:SSs". */
-function formatNewYearCountdown(now: Date): string {
-  const year = now.getFullYear();
-  const isNewYearCelebration =
-    now.getMonth() === 0 && now.getDate() === 1 && now.getHours() === 0 && now.getMinutes() < 15;
-  if (isNewYearCelebration) {
-    return '00d:00h:00m:00s';
-  }
-
-  const targetYear = year + 1;
-  const target = new Date(targetYear, 0, 1, 0, 0, 0, 0).getTime();
-  const diffSec = Math.max(0, Math.floor((target - now.getTime()) / 1000));
-
-  const days = Math.floor(diffSec / 86400);
-  const hours = Math.floor((diffSec % 86400) / 3600);
-  const minutes = Math.floor((diffSec % 3600) / 60);
-  const seconds = diffSec % 60;
-
-  return `${pad2(days)}d:${pad2(hours)}h:${pad2(minutes)}m:${pad2(seconds)}s`;
-}
-
 export function HUD({
   biome,
   fps,
@@ -95,21 +70,39 @@ export function HUD({
   signedIn,
   interactPrompt,
 }: HUDProps): React.ReactElement {
-  const [clockText, setClockText] = useState(() => formatClock(new Date()));
-  const [countdownText, setCountdownText] = useState(() => formatNewYearCountdown(new Date()));
+  const [clockText, setClockText] = useState(() => formatIstClock());
+  const [phaseLabel, setPhaseLabel] = useState(() => getTimePhaseLabel(getEffectiveIstHour()));
+  const [isTimelapse, setIsTimelapse] = useState(false);
+  const [countdownText, setCountdownText] = useState(() => formatNewYearCountdownIst().text);
   const [audioOn, setAudioOn] = useState(false);
   const [showFps, setShowFps] = useState(false);
   const [showHints, setShowHints] = useState(true);
 
   useEffect(() => {
     const tick = () => {
-      const now = new Date();
-      setCountdownText(formatNewYearCountdown(now));
-      setClockText(formatClock(now));
+      const now = Date.now();
+      setCountdownText(formatNewYearCountdownIst(now).text);
+      setClockText(formatIstClock(now));
+      setPhaseLabel(getTimePhaseLabel(getEffectiveIstHour(now)));
     };
-    const id = window.setInterval(tick, 1000);
+    const id = window.setInterval(tick, isTimelapse ? 250 : 1000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [isTimelapse]);
+
+  const handleToggleTimelapse = () => {
+    if (istClockControl.mode === 'live') {
+      istClockControl.mode = 'timelapse';
+      istClockControl.timelapseStartMs = Date.now();
+      istClockControl.startHour = 5.2; // Begin right before sunrise!
+      setIsTimelapse(true);
+    } else {
+      istClockControl.mode = 'live';
+      setIsTimelapse(false);
+    }
+    const now = Date.now();
+    setClockText(formatIstClock(now));
+    setPhaseLabel(getTimePhaseLabel(getEffectiveIstHour(now)));
+  };
 
   const handleToggleAudio = () => {
     const active = ambientAudio.toggle();
@@ -132,30 +125,40 @@ export function HUD({
     <div className="hud-layer" aria-label="Island controls overlay">
       {/* Top Bar */}
       <div className="hud-top">
-        <div className="glass-pill hud-brand">
-          <div className="brand-dot" aria-hidden="true" />
-          <div>
-            <h1 className="brand-title">Our Little Paradise</h1>
-            <p className="brand-subtitle">
-              <Compass size={12} aria-hidden="true" />
-              <span>{BIOME_LABELS[biome]}</span>
-              {isMoving && (
-                <span className="movement-chip">{isRunning ? 'Running' : 'Walking'}</span>
-              )}
-            </p>
+        <div className="hud-left-col">
+          <div className="glass-pill hud-brand">
+            <div className="brand-dot" aria-hidden="true" />
+            <div>
+              <h1 className="brand-title">Our Little Paradise</h1>
+              <p className="brand-subtitle">
+                <Compass size={12} aria-hidden="true" />
+                <span>{BIOME_LABELS[biome]}</span>
+                <span className="hint-sep" aria-hidden="true">·</span>
+                <span>{phaseLabel}</span>
+                {isMoving && (
+                  <span className="movement-chip">{isRunning ? 'Running' : 'Walking'}</span>
+                )}
+              </p>
+            </div>
           </div>
-        </div>
 
-        {/* Prominent New Year Countdown in exact DDd:HHh:MMm:SSs format */}
-        <div className="glass-pill hud-countdown" aria-label="Countdown to New Year">
-          <span className="hud-countdown-label">New Year</span>
-          <span className="hud-countdown-value">{countdownText}</span>
+          {/* Prominent New Year Countdown in exact DDd:HHh:MMm:SSs format (IST) — tucked left so center Clock Tower spire shines unobstructed */}
+          <div className="glass-pill hud-countdown" aria-label="Countdown to New Year">
+            <span className="hud-countdown-label">New Year</span>
+            <span className="hud-countdown-value">{countdownText}</span>
+          </div>
         </div>
 
         <div className="hud-actions">
-          <div className="glass-pill hud-clock" aria-label="Local island time">
+          <button
+            type="button"
+            className={`glass-pill hud-clock ${isTimelapse ? 'is-timelapse' : ''}`}
+            onClick={handleToggleTimelapse}
+            aria-label="IST time and day-night preview toggle"
+            title={isTimelapse ? 'Click to return to Live IST time' : 'Live IST time — click to preview Sunrise / Sunset animation'}
+          >
             {clockText}
-          </div>
+          </button>
 
           {showFps && (
             <div className="glass-pill hud-fps" aria-label="Frames per second">

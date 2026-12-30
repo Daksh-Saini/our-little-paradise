@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { ambientAudio } from '../systems/ambientAudio';
+import { isIstMidnightFireworksTime } from '../systems/istTime';
 
 const MAX_PARTICLES = 620;
 const FIREWORK_COLORS = [
@@ -58,9 +59,9 @@ const FRAG = /* glsl */ `
   }
 `;
 
-export function isMidnightFireworksTime(date = new Date()): boolean {
-  // Runs strictly and automatically every day from 12:00 AM to 12:15 AM local time!
-  return date.getHours() === 0 && date.getMinutes() < 15;
+export function isMidnightFireworksTime(nowMs = Date.now()): boolean {
+  // Runs strictly and automatically every day from 12:00 AM to 12:15 AM IST!
+  return isIstMidnightFireworksTime(nowMs);
 }
 
 interface FireworksProps {

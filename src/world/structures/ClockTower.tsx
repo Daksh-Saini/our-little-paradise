@@ -3,7 +3,9 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { PALETTE } from '../../config/theme';
 import { CLOCK_TOWER_POS } from '../../config/worldLayout';
+import { formatNewYearCountdownIst, getEffectiveIstHour, getIstDateParts, istClockControl } from '../../systems/istTime';
 import { createClockFaceTexture, createRadialGlowTexture } from '../../systems/proceduralAssets';
+import { skyCycleState } from '../../systems/skyCycle';
 
 interface ClockHandRefs {
   hour: THREE.Group | null;
@@ -21,6 +23,59 @@ const CLOCK_FACES: ReadonlyArray<{
   { pos: [-1.59, 8.95, 0], rotY: -Math.PI / 2 },
 ];
 
+const CROWN_SIGNS: ReadonlyArray<{
+  pos: readonly [number, number, number];
+  rotY: number;
+}> = [
+  { pos: [0, 0, 1.56], rotY: 0 },
+  { pos: [0, 0, -1.56], rotY: Math.PI },
+  { pos: [1.56, 0, 0], rotY: Math.PI / 2 },
+  { pos: [-1.56, 0, 0], rotY: -Math.PI / 2 },
+];
+
+function drawCountdownMarquee(
+  canvas: HTMLCanvasElement,
+  text: string,
+  isCelebration: boolean,
+): void {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const w = canvas.width;
+  const h = canvas.height;
+
+  // Deep midnight-plum marquee plaque
+  const grad = ctx.createLinearGradient(0, 0, w, h);
+  grad.addColorStop(0, '#101836');
+  grad.addColorStop(0.5, '#1d274e');
+  grad.addColorStop(1, '#101836');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Ornamental gold frame
+  ctx.strokeStyle = '#f2c878';
+  ctx.lineWidth = 7;
+  ctx.strokeRect(8, 8, w - 16, h - 16);
+
+  ctx.strokeStyle = 'rgba(255, 224, 152, 0.45)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(17, 17, w - 34, h - 34);
+
+  // Header label
+  ctx.fillStyle = isCelebration ? '#ff9ec0' : '#f5cf76';
+  ctx.font = '600 22px "Plus Jakarta Sans", system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(isCelebration ? '✦  HAPPY NEW YEAR!  ✦' : '✦  NEW YEAR COUNTDOWN (IST)  ✦', w / 2, 42);
+
+  // Glowing crisp digits ("DDd:HHh:MMm:SSs")
+  ctx.shadowColor = 'rgba(255, 214, 118, 0.65)';
+  ctx.shadowBlur = 12;
+  ctx.fillStyle = '#fff9eb';
+  ctx.font = '700 48px "Plus Jakarta Sans", ui-monospace, monospace';
+  ctx.fillText(text, w / 2, 102);
+  ctx.shadowBlur = 0;
+}
+
 export function ClockTower(): React.ReactElement {
   const clockTex = useMemo(() => createClockFaceTexture(256), []);
   const glowTex = useMemo(
@@ -34,6 +89,18 @@ export function ClockTower(): React.ReactElement {
     [],
   );
 
+  const { countdownCanvas, countdownTex } = useMemo(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 152;
+    const init = formatNewYearCountdownIst();
+    drawCountdownMarquee(canvas, init.text, init.isCelebration);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return { countdownCanvas: canvas, countdownTex: tex };
+  }, []);
+
   const handRefs = useRef<ClockHandRefs[]>([
     { hour: null, minute: null, second: null },
     { hour: null, minute: null, second: null },
@@ -42,24 +109,38 @@ export function ClockTower(): React.ReactElement {
   ]);
   const beaconRef = useRef<THREE.Mesh>(null);
   const bellRef = useRef<THREE.Group>(null);
-  const lastSecRef = useRef(-1);
+  const towerLightRef = useRef<THREE.PointLight>(null);
+  const lastCountdownTextRef = useRef('');
 
   useEffect(() => {
     return () => {
       clockTex.dispose();
       glowTex.dispose();
+      countdownTex.dispose();
     };
-  }, [clockTex, glowTex]);
+  }, [clockTex, glowTex, countdownTex]);
 
   useFrame((state) => {
     const t = state.clock.elapsedTime;
-    const now = new Date();
-    const ms = now.getMilliseconds();
-    const sec = now.getSeconds() + ms / 1000;
-    const min = now.getMinutes() + sec / 60;
-    const hr = (now.getHours() % 12) + min / 60;
+    const nowMs = Date.now();
 
-    // Update all 4 clock dials smoothly
+    // Update all 4 clock dials to real IST time (or timelapse hour when previewing)
+    let hr = 0;
+    let min = 0;
+    let sec = 0;
+    if (istClockControl.mode === 'timelapse') {
+      const hFloat = getEffectiveIstHour(nowMs);
+      hr = hFloat % 12;
+      const mFloat = (hFloat - Math.floor(hFloat)) * 60;
+      min = mFloat;
+      sec = (mFloat - Math.floor(mFloat)) * 60;
+    } else {
+      const ist = getIstDateParts(nowMs);
+      sec = ist.seconds + ist.ms / 1000;
+      min = ist.minutes + sec / 60;
+      hr = (ist.hours % 12) + min / 60;
+    }
+
     const hAngle = -(hr / 12) * Math.PI * 2;
     const mAngle = -(min / 60) * Math.PI * 2;
     const sAngle = -(sec / 60) * Math.PI * 2;
@@ -71,8 +152,18 @@ export function ClockTower(): React.ReactElement {
       if (refs.second) refs.second.rotation.z = sAngle;
     }
 
-    if (Math.floor(sec) !== lastSecRef.current) {
-      lastSecRef.current = Math.floor(sec);
+    // Redraw tower top countdown marquee texture only once per second
+    const cd = formatNewYearCountdownIst(nowMs);
+    const cacheKey = `${cd.text}|${cd.isCelebration}`;
+    if (cacheKey !== lastCountdownTextRef.current) {
+      lastCountdownTextRef.current = cacheKey;
+      drawCountdownMarquee(countdownCanvas, cd.text, cd.isCelebration);
+      countdownTex.needsUpdate = true;
+    }
+
+    // Scale warm belfry point light smoothly with day/night cycle
+    if (towerLightRef.current) {
+      towerLightRef.current.intensity = 24 * (0.2 + 0.8 * skyCycleState.nightGlow);
     }
 
     // Gentle bell sway & star finial shimmer
@@ -333,29 +424,46 @@ export function ClockTower(): React.ReactElement {
         </group>
 
         {/* Hero warm dynamic pointLight washing the plaza & tower roof */}
-        <pointLight position={[0, 1.2, 0]} color="#ffc873" intensity={24} distance={24} decay={1.6} />
+        <pointLight ref={towerLightRef} position={[0, 1.2, 0]} color="#ffc873" intensity={24} distance={24} decay={1.6} />
 
-        {/* Peaked slate-blue pyramid roof */}
-        <mesh position={[0, 3.65, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
+        {/* === 4-Sided Illuminated New Year Countdown Crown on Top of the Tower === */}
+        <group position={[0, 2.55, 0]} name="tower-countdown-crown">
+          <mesh castShadow>
+            <boxGeometry args={[3.06, 0.94, 3.06]} />
+            <meshStandardMaterial color={PALETTE.towerRoof} flatShading roughness={0.75} />
+          </mesh>
+          <mesh position={[0, -0.5, 0]}>
+            <boxGeometry args={[3.22, 0.14, 3.22]} />
+            <meshStandardMaterial color={PALETTE.towerGold} flatShading metalness={0.55} roughness={0.35} />
+          </mesh>
+          <mesh position={[0, 0.5, 0]}>
+            <boxGeometry args={[3.22, 0.14, 3.22]} />
+            <meshStandardMaterial color={PALETTE.towerGold} flatShading metalness={0.55} roughness={0.35} />
+          </mesh>
+          {CROWN_SIGNS.map((sign, idx) => (
+            <mesh key={idx} position={[sign.pos[0], sign.pos[1], sign.pos[2]]} rotation={[0, sign.rotY, 0]}>
+              <planeGeometry args={[2.86, 0.82]} />
+              <meshBasicMaterial map={countdownTex} fog={false} />
+            </mesh>
+          ))}
+        </group>
+
+        {/* Peaked slate-blue pyramid roof perched atop the countdown crown */}
+        <mesh position={[0, 4.72, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
           <coneGeometry args={[2.55, 3.3, 4]} />
           <meshStandardMaterial color={PALETTE.towerRoof} flatShading roughness={0.72} metalness={0.12} />
         </mesh>
-        {/* Gold eaves trim */}
-        <mesh position={[0, 2.25, 0]}>
-          <boxGeometry args={[2.95, 0.22, 2.95]} />
-          <meshStandardMaterial color={PALETTE.towerGold} flatShading metalness={0.55} roughness={0.35} />
-        </mesh>
 
         {/* Tall golden finial spire & glowing north star beacon */}
-        <mesh position={[0, 5.85, 0]}>
+        <mesh position={[0, 6.92, 0]}>
           <cylinderGeometry args={[0.03, 0.11, 1.5, 6]} />
           <meshStandardMaterial color={PALETTE.towerGold} metalness={0.7} roughness={0.25} />
         </mesh>
-        <mesh ref={beaconRef} position={[0, 6.72, 0]}>
+        <mesh ref={beaconRef} position={[0, 7.78, 0]}>
           <octahedronGeometry args={[0.28, 0]} />
           <meshBasicMaterial color="#fff3bd" fog={false} />
         </mesh>
-        <sprite position={[0, 6.72, 0]} scale={[3.2, 3.2, 1]}>
+        <sprite position={[0, 7.78, 0]} scale={[3.2, 3.2, 1]}>
           <spriteMaterial
             map={glowTex}
             transparent

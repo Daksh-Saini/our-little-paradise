@@ -1,10 +1,13 @@
 import { lazy, Suspense, useEffect, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
+import type * as THREE from 'three';
 import { LIGHTING, PALETTE } from '../config/theme';
+import type { AvatarType } from '../multiplayer/types';
+import { getEffectiveIstHour } from '../systems/istTime';
+import { skyCycleState, updateSkyCycle } from '../systems/skyCycle';
 import type { BiomeType } from '../types/world';
 import { FollowCamera } from '../camera/FollowCamera';
 import { RemotePlayers } from '../multiplayer/RemotePlayers';
-import type { AvatarType } from '../multiplayer/types';
 import { Player, type InteractPrompt } from '../player/Player';
 import { SkyDome } from './SkyDome';
 import { Ocean } from './Ocean';
@@ -14,7 +17,6 @@ import { Fireworks } from './Fireworks';
 import { ClockTower } from './structures/ClockTower';
 import { PhotoBoothKiosk } from './structures/PhotoBoothKiosk';
 
-// Lazy-load heavier world chunks so initial frame mounts fast and scales cleanly for future GLB assets
 const LazyBuildings = lazy(() =>
   import('./structures/Buildings').then((m) => ({ default: m.Buildings })),
 );
@@ -56,8 +58,17 @@ export function IslandScene({
   const readySentRef = useRef(false);
   const fpsAccRef = useRef({ frames: 0, elapsed: 0 });
 
+  const bgColorRef = useRef<THREE.Color>(null);
+  const fogRef = useRef<THREE.Fog>(null);
+  const hemiRef = useRef<THREE.HemisphereLight>(null);
+  const ambRef = useRef<THREE.AmbientLight>(null);
+  const keyLightRef = useRef<THREE.DirectionalLight>(null);
+  const fillLightRef = useRef<THREE.DirectionalLight>(null);
+
   useEffect(() => {
-    // Allow React to finish painting lazy chunks; fallback safety call if frame callback delayed
+    // Initialize sky state immediately for current IST hour on first mount
+    updateSkyCycle(getEffectiveIstHour());
+
     const timer = window.setTimeout(() => {
       if (!readySentRef.current) {
         readySentRef.current = true;
@@ -71,6 +82,30 @@ export function IslandScene({
     if (!readySentRef.current) {
       readySentRef.current = true;
       onSceneReady();
+    }
+
+    // Advance continuous IST Day/Night + Sunrise/Sunset/Moonrise lighting
+    updateSkyCycle(getEffectiveIstHour());
+
+    if (bgColorRef.current) bgColorRef.current.copy(skyCycleState.fog);
+    if (fogRef.current) fogRef.current.color.copy(skyCycleState.fog);
+
+    if (hemiRef.current) {
+      hemiRef.current.color.copy(skyCycleState.hemiSky);
+      hemiRef.current.groundColor.copy(skyCycleState.hemiGround);
+      hemiRef.current.intensity = skyCycleState.hemiInt;
+    }
+    if (ambRef.current) {
+      ambRef.current.intensity = skyCycleState.ambInt;
+    }
+    if (keyLightRef.current) {
+      keyLightRef.current.position.copy(skyCycleState.keyLightDir).multiplyScalar(58);
+      keyLightRef.current.color.copy(skyCycleState.keyColor);
+      keyLightRef.current.intensity = skyCycleState.keyInt;
+    }
+    if (fillLightRef.current) {
+      fillLightRef.current.color.copy(skyCycleState.fillColor);
+      fillLightRef.current.intensity = skyCycleState.fillInt;
     }
 
     if (onFpsSample) {
@@ -87,16 +122,15 @@ export function IslandScene({
 
   return (
     <>
-      {/* Seamless night twilight sky background & exponential-like linear distance fog */}
-      <color attach="background" args={[PALETTE.fogColor]} />
-      <fog attach="fog" args={[PALETTE.fogColor, LIGHTING.fogNear, LIGHTING.fogFar]} />
+      <color ref={bgColorRef} attach="background" args={[PALETTE.fogColor]} />
+      <fog ref={fogRef} attach="fog" args={[PALETTE.fogColor, LIGHTING.fogNear, LIGHTING.fogFar]} />
 
-      {/* Cinematic Three-Point Moonlight + Cool Fill + Warm Island Practical Contrast */}
-      <hemisphereLight args={[LIGHTING.hemiSky, LIGHTING.hemiGround, LIGHTING.hemiIntensity]} />
-      <ambientLight color="#4f679c" intensity={0.44} />
+      {/* Dynamic IST Sunrise / Day / Sunset / Moonlit Night Lighting */}
+      <hemisphereLight ref={hemiRef} args={[LIGHTING.hemiSky, LIGHTING.hemiGround, LIGHTING.hemiIntensity]} />
+      <ambientLight ref={ambRef} color="#6b7da8" intensity={0.44} />
 
-      {/* Key directional moonlight aligned to visible Moon azimuth */}
       <directionalLight
+        ref={keyLightRef}
         position={[LIGHTING.moonDirection[0], LIGHTING.moonDirection[1], LIGHTING.moonDirection[2]]}
         color={LIGHTING.moonColor}
         intensity={LIGHTING.moonIntensity}
@@ -112,20 +146,18 @@ export function IslandScene({
         shadow-normalBias={0.04}
       />
 
-      {/* Soft opposite sky bounce so South faces & character read clearly */}
       <directionalLight
+        ref={fillLightRef}
         position={[LIGHTING.fillDirection[0], LIGHTING.fillDirection[1], LIGHTING.fillDirection[2]]}
         color={LIGHTING.fillColor}
         intensity={LIGHTING.fillIntensity}
       />
 
-      {/* Core environment */}
       <SkyDome />
       <Ocean />
       <Terrain />
       <ClockTower />
 
-      {/* Lazy-loaded rich environmental details */}
       <Suspense fallback={null}>
         <LazyBridgesAndPier />
         <LazyBuildings />
@@ -135,10 +167,8 @@ export function IslandScene({
         <Atmosphere />
       </Suspense>
 
-      {/* Daily automatic 12:00 AM - 12:15 AM fireworks over the lagoon */}
       <Fireworks />
 
-      {/* Third-person local player, remote friends & smooth orbit camera */}
       <Player
         jacketColor={playerColor}
         avatarType={avatarType}

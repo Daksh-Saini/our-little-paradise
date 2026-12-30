@@ -73,6 +73,13 @@ body,
   flex-wrap: wrap;
 }
 
+.hud-left-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+}
+
 .glass-pill {
   background: var(--glass-bg);
   backdrop-filter: blur(12px);
@@ -145,6 +152,16 @@ body,
   letter-spacing: 0.04em;
   color: #fff4df;
   font-variant-numeric: tabular-nums;
+}
+
+.hud-clock {
+  cursor: pointer;
+}
+
+.hud-clock.is-timelapse {
+  background: rgba(255, 206, 118, 0.24);
+  border-color: var(--glass-border-strong);
+  color: var(--accent-gold);
 }
 
 .hud-fps {

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { LIGHTING, PALETTE } from '../config/theme';
+import { PALETTE } from '../config/theme';
+import { skyCycleState } from '../systems/skyCycle';
 import { createRadialGlowTexture, createRng } from '../systems/proceduralAssets';
 
 const SKY_VERTEX_SHADER = /* glsl */ `
@@ -18,31 +19,36 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 uMid;
   uniform vec3 uHorizon;
   uniform vec3 uGlow;
+  uniform vec3 uSunDir;
+  uniform float uSunOpacity;
   uniform vec3 uMoonDir;
+  uniform float uMoonOpacity;
+  uniform float uStarAlpha;
   varying vec3 vWorldDir;
 
   void main() {
     vec3 dir = normalize(vWorldDir);
     float h = clamp(dir.y, -0.2, 1.0);
 
-    // Multi-band twilight gradient
+    // Multi-band dynamic sky gradient (Dawn / Day / Sunset / Night)
     float t1 = smoothstep(-0.02, 0.28, h);
     float t2 = smoothstep(0.22, 0.85, h);
     vec3 col = mix(uHorizon, uMid, t1);
     col = mix(col, uZenith, t2);
 
-    // Subtle dusty indigo-violet milky band diagonally across the night sky
+    // Subtle dusty indigo-violet milky band visible mainly at night
     float band = 1.0 - smoothstep(0.0, 0.38, abs(dot(dir, normalize(vec3(0.42, 0.72, -0.35))) - 0.15));
-    col += vec3(0.05, 0.06, 0.13) * band * smoothstep(0.02, 0.45, h);
+    col += vec3(0.05, 0.06, 0.13) * band * smoothstep(0.02, 0.45, h) * uStarAlpha;
 
-    // Soft atmospheric moon halo in sky
+    // Warm atmospheric solar scattering around rising/setting Sun
+    float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
+    col += uGlow * pow(sunDot, 4.0) * 0.45 * clamp(uSunOpacity + 0.35, 0.0, 1.0);
+    col += vec3(1.0, 0.86, 0.62) * pow(sunDot, 36.0) * 0.42 * uSunOpacity;
+
+    // Soft silver-blue atmospheric moon halo
     float moonDot = max(dot(dir, normalize(uMoonDir)), 0.0);
-    col += uGlow * pow(moonDot, 6.0) * 0.42;
-    col += vec3(0.85, 0.9, 1.0) * pow(moonDot, 64.0) * 0.35;
-
-    // Subtle warm-violet horizon mist blending smoothly into fogged ocean
-    float horizonGlow = exp(-abs(h - 0.04) * 10.5);
-    col += vec3(0.05, 0.04, 0.1) * horizonGlow;
+    col += uGlow * pow(moonDot, 8.0) * 0.28 * uMoonOpacity;
+    col += vec3(0.85, 0.9, 1.0) * pow(moonDot, 64.0) * 0.3 * uMoonOpacity;
 
     gl_FragColor = vec4(col, 1.0);
   }
@@ -67,12 +73,14 @@ const STAR_VERTEX_SHADER = /* glsl */ `
 `;
 
 const STAR_FRAGMENT_SHADER = /* glsl */ `
+  uniform float uGlobalAlpha;
   varying vec3 vColor;
   varying float vTwinkle;
   void main() {
+    if (uGlobalAlpha <= 0.01) discard;
     float d = length(gl_PointCoord - vec2(0.5));
     if (d > 0.5) discard;
-    float alpha = smoothstep(0.5, 0.05, d) * vTwinkle;
+    float alpha = smoothstep(0.5, 0.05, d) * vTwinkle * uGlobalAlpha;
     gl_FragColor = vec4(vColor, alpha);
   }
 `;
@@ -91,7 +99,6 @@ function createMoonSurfaceTexture(): THREE.CanvasTexture {
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);
 
-    // Subtle poetic moon mares (stylised craters)
     const rng = createRng(991);
     for (let i = 0; i < 16; i++) {
       const cx = size * (0.2 + rng() * 0.6);
@@ -109,7 +116,16 @@ function createMoonSurfaceTexture(): THREE.CanvasTexture {
 }
 
 export function SkyDome(): React.ReactElement {
+  const sunGroupRef = useRef<THREE.Group>(null);
+  const sunMeshMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const sunHaloMatRef = useRef<THREE.SpriteMaterial>(null);
+  const moonGroupRef = useRef<THREE.Group>(null);
+  const moonMeshMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const moonHaloMatRef = useRef<THREE.SpriteMaterial>(null);
+  const cloudsRef = useRef<THREE.Group>(null);
+  const cloudMatsRef = useRef<THREE.MeshBasicMaterial[]>([]);
   const shootingRef = useRef<THREE.Mesh>(null);
+
   const shootState = useRef({
     timer: 3.5,
     active: false,
@@ -117,11 +133,6 @@ export function SkyDome(): React.ReactElement {
     start: new THREE.Vector3(),
     end: new THREE.Vector3(),
   });
-
-  const moonPosition = useMemo(() => {
-    const dir = new THREE.Vector3(...LIGHTING.moonDirection).normalize();
-    return dir.multiplyScalar(116);
-  }, []);
 
   const skyMaterial = useMemo(() => {
     return new THREE.ShaderMaterial({
@@ -132,7 +143,11 @@ export function SkyDome(): React.ReactElement {
         uMid: { value: new THREE.Color(PALETTE.skyMid) },
         uHorizon: { value: new THREE.Color(PALETTE.skyHorizon) },
         uGlow: { value: new THREE.Color(PALETTE.skyGlow) },
-        uMoonDir: { value: new THREE.Vector3(...LIGHTING.moonDirection).normalize() },
+        uSunDir: { value: new THREE.Vector3(1, -0.5, -0.5).normalize() },
+        uSunOpacity: { value: 0 },
+        uMoonDir: { value: new THREE.Vector3(0.4, 0.3, -0.8).normalize() },
+        uMoonOpacity: { value: 1 },
+        uStarAlpha: { value: 1 },
       },
       vertexShader: SKY_VERTEX_SHADER,
       fragmentShader: SKY_FRAGMENT_SHADER,
@@ -158,7 +173,6 @@ export function SkyDome(): React.ReactElement {
       const u = rng();
       const v = rng();
       const theta = u * Math.PI * 2;
-      // Keep stars cleanly above the horizon band
       const phi = Math.acos(0.08 + v * 0.92);
       const radius = 128 + rng() * 14;
 
@@ -188,6 +202,7 @@ export function SkyDome(): React.ReactElement {
       uniforms: {
         uTime: { value: 0 },
         uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
+        uGlobalAlpha: { value: 1 },
       },
       vertexShader: STAR_VERTEX_SHADER,
       fragmentShader: STAR_FRAGMENT_SHADER,
@@ -207,8 +222,17 @@ export function SkyDome(): React.ReactElement {
       ),
     [],
   );
+  const sunHaloTexture = useMemo(
+    () =>
+      createRadialGlowTexture(
+        'rgba(255, 245, 200, 0.98)',
+        'rgba(255, 190, 96, 0.48)',
+        'rgba(255, 128, 60, 0)',
+        256,
+      ),
+    [],
+  );
 
-  // Soft stylised low-poly clouds drifting high overhead
   const cloudData = useMemo(() => {
     const rng = createRng(552);
     return Array.from({ length: 10 }, (_, idx) => {
@@ -224,8 +248,6 @@ export function SkyDome(): React.ReactElement {
     });
   }, []);
 
-  const cloudsRef = useRef<THREE.Group>(null);
-
   useEffect(() => {
     return () => {
       skyMaterial.dispose();
@@ -233,22 +255,69 @@ export function SkyDome(): React.ReactElement {
       starMaterial.dispose();
       moonTexture.dispose();
       moonHaloTexture.dispose();
+      sunHaloTexture.dispose();
     };
-  }, [skyMaterial, starGeometry, starMaterial, moonTexture, moonHaloTexture]);
+  }, [skyMaterial, starGeometry, starMaterial, moonTexture, moonHaloTexture, sunHaloTexture]);
 
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05);
     starMaterial.uniforms.uTime.value = state.clock.elapsedTime;
+    starMaterial.uniforms.uGlobalAlpha.value = skyCycleState.starAlpha;
 
-    if (cloudsRef.current) {
-      cloudsRef.current.rotation.y += dt * 0.008;
+    // Update dynamic sky gradient uniforms from IST SkyCycle
+    skyMaterial.uniforms.uZenith.value.copy(skyCycleState.zenith);
+    skyMaterial.uniforms.uMid.value.copy(skyCycleState.mid);
+    skyMaterial.uniforms.uHorizon.value.copy(skyCycleState.horizon);
+    skyMaterial.uniforms.uGlow.value.copy(skyCycleState.glow);
+    skyMaterial.uniforms.uSunDir.value.copy(skyCycleState.sunDir);
+    skyMaterial.uniforms.uSunOpacity.value = skyCycleState.sunOpacity;
+    skyMaterial.uniforms.uMoonDir.value.copy(skyCycleState.moonDir);
+    skyMaterial.uniforms.uMoonOpacity.value = skyCycleState.moonOpacity;
+    skyMaterial.uniforms.uStarAlpha.value = skyCycleState.starAlpha;
+
+    // Animate Sunrise / Sunset Sun orb & corona along solar arc
+    if (sunGroupRef.current) {
+      sunGroupRef.current.position.copy(skyCycleState.sunDir).multiplyScalar(114);
+      sunGroupRef.current.visible = skyCycleState.sunOpacity > 0.01;
+      if (sunMeshMatRef.current) {
+        // Warmer amber-coral at low sunrise/sunset elevation, luminous pale gold at noon
+        const warmth = 1 - Math.min(1, Math.max(0, skyCycleState.sunDir.y / 0.45));
+        sunMeshMatRef.current.color.set('#fff5d6').lerp(new THREE.Color('#ff8e52'), warmth * 0.72);
+        sunMeshMatRef.current.opacity = skyCycleState.sunOpacity;
+      }
+      if (sunHaloMatRef.current) {
+        sunHaloMatRef.current.opacity = skyCycleState.sunOpacity * 0.88;
+      }
     }
 
-    // Occasional gentle shooting star across the night sky
+    // Animate Moonrise / Moonset along lunar arc
+    if (moonGroupRef.current) {
+      moonGroupRef.current.position.copy(skyCycleState.moonDir).multiplyScalar(116);
+      moonGroupRef.current.visible = skyCycleState.moonOpacity > 0.01;
+      if (moonMeshMatRef.current) {
+        moonMeshMatRef.current.opacity = skyCycleState.moonOpacity;
+      }
+      if (moonHaloMatRef.current) {
+        moonHaloMatRef.current.opacity = skyCycleState.moonOpacity * 0.78;
+      }
+    }
+
+    // Tint clouds gently across sunrise, day, sunset, and night
+    if (cloudsRef.current) {
+      cloudsRef.current.rotation.y += dt * 0.008;
+      for (let i = 0; i < cloudMatsRef.current.length; i++) {
+        const mat = cloudMatsRef.current[i];
+        if (mat) mat.color.copy(skyCycleState.cloudColor);
+      }
+    }
+
+    // Occasional shooting star (nighttime only)
     const shoot = shootState.current;
     const mesh = shootingRef.current;
     if (mesh) {
-      if (!shoot.active) {
+      if (skyCycleState.starAlpha < 0.3) {
+        mesh.visible = false;
+      } else if (!shoot.active) {
         shoot.timer -= dt;
         mesh.visible = false;
         if (shoot.timer <= 0) {
@@ -269,7 +338,7 @@ export function SkyDome(): React.ReactElement {
           mesh.visible = true;
           mesh.position.lerpVectors(shoot.start, shoot.end, shoot.progress);
           mesh.lookAt(shoot.end);
-          const fade = Math.sin(shoot.progress * Math.PI);
+          const fade = Math.sin(shoot.progress * Math.PI) * skyCycleState.starAlpha;
           const mat = mesh.material as THREE.MeshBasicMaterial;
           mat.opacity = fade * 0.9;
         }
@@ -279,7 +348,7 @@ export function SkyDome(): React.ReactElement {
 
   return (
     <group name="sky-dome">
-      {/* Night sky gradient sphere */}
+      {/* Dynamic sky gradient sphere */}
       <mesh material={skyMaterial} frustumCulled={false}>
         <sphereGeometry args={[148, 32, 20]} />
       </mesh>
@@ -287,14 +356,34 @@ export function SkyDome(): React.ReactElement {
       {/* Twinkling starfield */}
       <points geometry={starGeometry} material={starMaterial} frustumCulled={false} />
 
-      {/* Luminous Moon + soft atmospheric corona */}
-      <group position={[moonPosition.x, moonPosition.y, moonPosition.z]}>
+      {/* Animated Sun (Sunrise -> Tropical Day -> Sunset) */}
+      <group ref={sunGroupRef}>
+        <mesh>
+          <sphereGeometry args={[7.2, 24, 24]} />
+          <meshBasicMaterial ref={sunMeshMatRef} color="#fff2c4" transparent fog={false} />
+        </mesh>
+        <sprite scale={[46, 46, 1]}>
+          <spriteMaterial
+            ref={sunHaloMatRef}
+            map={sunHaloTexture}
+            transparent
+            depthWrite={false}
+            blending={THREE.AdditiveBlending}
+            fog={false}
+            opacity={0.85}
+          />
+        </sprite>
+      </group>
+
+      {/* Animated Moon (Moonrise -> Starry Night -> Moonset) */}
+      <group ref={moonGroupRef}>
         <mesh>
           <sphereGeometry args={[7.8, 24, 24]} />
-          <meshBasicMaterial map={moonTexture} fog={false} />
+          <meshBasicMaterial ref={moonMeshMatRef} map={moonTexture} transparent fog={false} />
         </mesh>
         <sprite scale={[38, 38, 1]}>
           <spriteMaterial
+            ref={moonHaloMatRef}
             map={moonHaloTexture}
             transparent
             depthWrite={false}
@@ -305,21 +394,50 @@ export function SkyDome(): React.ReactElement {
         </sprite>
       </group>
 
-      {/* Subtle moonlit low-poly drifting cloud puffs */}
+      {/* Drifting low-poly clouds smoothly tinted to the current time of day */}
       <group ref={cloudsRef}>
         {cloudData.map((c, idx) => (
-          <group key={idx} position={[c.x, c.y, c.z]} rotation={[0, c.rotY, 0]} scale={[c.scale * 1.8, c.scale * 0.55, c.scale]}>
+          <group
+            key={idx}
+            position={[c.x, c.y, c.z]}
+            rotation={[0, c.rotY, 0]}
+            scale={[c.scale * 1.8, c.scale * 0.55, c.scale]}
+          >
             <mesh position={[0, 0, 0]}>
               <icosahedronGeometry args={[2.3, 0]} />
-              <meshBasicMaterial color="#25365e" transparent opacity={0.34} fog={false} />
+              <meshBasicMaterial
+                ref={(el) => {
+                  if (el) cloudMatsRef.current[idx * 3] = el;
+                }}
+                color="#25365e"
+                transparent
+                opacity={0.38}
+                fog={false}
+              />
             </mesh>
             <mesh position={[1.9, -0.3, 0.4]} scale={0.72}>
               <icosahedronGeometry args={[2.0, 0]} />
-              <meshBasicMaterial color="#1f2f52" transparent opacity={0.3} fog={false} />
+              <meshBasicMaterial
+                ref={(el) => {
+                  if (el) cloudMatsRef.current[idx * 3 + 1] = el;
+                }}
+                color="#25365e"
+                transparent
+                opacity={0.34}
+                fog={false}
+              />
             </mesh>
             <mesh position={[-1.8, -0.35, -0.2]} scale={0.68}>
               <icosahedronGeometry args={[1.9, 0]} />
-              <meshBasicMaterial color="#2d416e" transparent opacity={0.3} fog={false} />
+              <meshBasicMaterial
+                ref={(el) => {
+                  if (el) cloudMatsRef.current[idx * 3 + 2] = el;
+                }}
+                color="#25365e"
+                transparent
+                opacity={0.34}
+                fog={false}
+              />
             </mesh>
           </group>
         ))}
