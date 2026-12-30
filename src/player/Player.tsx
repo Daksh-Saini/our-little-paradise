@@ -380,7 +380,7 @@ export function Player({
         const partner = multiplayerStore.remotes.get(handPartnerId)?.state;
         if (partner && !partner.isSitting) {
           const sideSign = multiplayerStore.handHoldSide === 'left' ? -1 : 1;
-          const sideDist = 1.12;
+          const sideDist = 1.04;
           const rightAngle = partner.rotY - Math.PI / 2;
           const goalX = partner.x + Math.sin(rightAngle) * sideDist * sideSign;
           const goalZ = partner.z + Math.cos(rightAngle) * sideDist * sideSign;
