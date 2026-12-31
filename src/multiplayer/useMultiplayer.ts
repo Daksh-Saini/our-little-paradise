@@ -420,6 +420,25 @@ export function useMultiplayer(): MultiplayerController {
   const sendChat = useCallback((rawText: string) => {
     const text = rawText.trim().slice(0, 140);
     if (!text) return;
+    // Hidden Boy-only proposal command for mobile/chat users
+    if (text.toLowerCase() === '/propose') {
+      if (identityRef.current.avatarType !== 'girl') {
+        multiplayerStore.localEmote = { type: 'propose', expiresAt: Date.now() + 6500 };
+        multiplayerStore.notify();
+        const id = identityRef.current;
+        transportRef.current?.send({
+          kind: 'emote',
+          payload: {
+            senderId: id.id,
+            senderName: id.name || 'Traveler',
+            senderColor: id.color,
+            type: 'propose',
+            ts: Date.now(),
+          },
+        });
+      }
+      return;
+    }
     const id = identityRef.current;
     const msg: ChatMessage = {
       id: `m_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -437,7 +456,8 @@ export function useMultiplayer(): MultiplayerController {
 
   const sendEmote = useCallback((type: EmoteType) => {
     const id = identityRef.current;
-    multiplayerStore.localEmote = { type, expiresAt: Date.now() + 3400 };
+    if (type === 'propose' && id.avatarType === 'girl') return;
+    multiplayerStore.localEmote = { type, expiresAt: Date.now() + (type === 'propose' ? 6500 : 3400) };
     multiplayerStore.notify();
     transportRef.current?.send({
       kind: 'emote',

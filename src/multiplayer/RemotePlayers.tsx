@@ -13,7 +13,10 @@ function shortestAngleDelta(current: number, target: number): number {
   return diff - Math.PI;
 }
 
-const EMOTE_EMOJI_MAP = Object.fromEntries(EMOTE_OPTIONS.map((e) => [e.id, e.emoji])) as Record<EmoteType, string>;
+const EMOTE_EMOJI_MAP: Record<EmoteType, string> = {
+  ...(Object.fromEntries(EMOTE_OPTIONS.map((e) => [e.id, e.emoji])) as Record<EmoteType, string>),
+  propose: '💍',
+};
 
 function RemotePeerAvatar({ peerId }: { peerId: string }): React.ReactElement | null {
   const groupRef = useRef<THREE.Group>(null);

@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import type * as THREE from 'three';
 import { LIGHTING, PALETTE } from '../config/theme';
-import type { AvatarType } from '../multiplayer/types';
+import type { AvatarType, EmoteType } from '../multiplayer/types';
 import { getEffectiveIstHour } from '../systems/istTime';
 import { skyCycleState, updateSkyCycle } from '../systems/skyCycle';
 import type { BiomeType } from '../types/world';
@@ -40,6 +40,7 @@ interface IslandSceneProps {
   onOpenPhotoBooth?: () => void;
   onHoldHands?: (peerId: string) => void;
   onReleaseHands?: () => void;
+  onSendEmote?: (type: EmoteType) => void;
   onFpsSample?: (fps: number) => void;
 }
 
@@ -53,6 +54,7 @@ export function IslandScene({
   onOpenPhotoBooth,
   onHoldHands,
   onReleaseHands,
+  onSendEmote,
   onFpsSample,
 }: IslandSceneProps): React.ReactElement {
   const readySentRef = useRef(false);
@@ -178,6 +180,7 @@ export function IslandScene({
         onOpenPhotoBooth={onOpenPhotoBooth}
         onHoldHands={onHoldHands}
         onReleaseHands={onReleaseHands}
+        onSendEmote={onSendEmote}
       />
       <RemotePlayers />
       <FollowCamera />

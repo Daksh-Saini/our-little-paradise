@@ -4,7 +4,7 @@ export type TransportMode = 'p2p' | 'supabase' | 'local';
 
 export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
 
-export type EmoteType = 'wave' | 'heart' | 'sparkle' | 'cheer';
+export type EmoteType = 'wave' | 'heart' | 'sparkle' | 'cheer' | 'propose';
 
 export type AvatarType = 'boy' | 'girl';
 

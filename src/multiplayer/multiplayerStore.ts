@@ -49,7 +49,8 @@ class MultiplayerStore {
   public setRemoteEmote(senderId: string, type: EmoteType): void {
     const rec = this.remotes.get(senderId);
     if (!rec) return;
-    rec.activeEmote = { type, expiresAt: Date.now() + 3400 };
+    if (type === 'propose' && rec.state.avatarType === 'girl') return;
+    rec.activeEmote = { type, expiresAt: Date.now() + (type === 'propose' ? 6500 : 3400) };
     this.notify();
   }
 

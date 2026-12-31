@@ -19,7 +19,10 @@ export interface InteractPrompt {
   peerId?: string;
 }
 
-const EMOTE_EMOJI_MAP = Object.fromEntries(EMOTE_OPTIONS.map((e) => [e.id, e.emoji])) as Record<EmoteType, string>;
+const EMOTE_EMOJI_MAP: Record<EmoteType, string> = {
+  ...(Object.fromEntries(EMOTE_OPTIONS.map((e) => [e.id, e.emoji])) as Record<EmoteType, string>),
+  propose: '💍',
+};
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -46,6 +49,7 @@ interface PlayerProps {
   onOpenPhotoBooth?: () => void;
   onHoldHands?: (peerId: string) => void;
   onReleaseHands?: () => void;
+  onSendEmote?: (type: EmoteType) => void;
 }
 
 function shortestAngleDelta(current: number, target: number): number {
@@ -63,8 +67,13 @@ export function Player({
   onOpenPhotoBooth,
   onHoldHands,
   onReleaseHands,
+  onSendEmote,
 }: PlayerProps): React.ReactElement {
   const groupRef = useRef<THREE.Group>(null);
+  const avatarTypeRef = useRef(avatarType);
+  avatarTypeRef.current = avatarType;
+  const onSendEmoteRef = useRef(onSendEmote);
+  onSendEmoteRef.current = onSendEmote;
   const dustMeshRef = useRef<THREE.InstancedMesh>(null);
   const keysRef = useRef<Set<string>>(new Set());
   const localAnimRef = useRef<PlayerAnimSample>({
@@ -129,6 +138,10 @@ export function Player({
       }
       if (code === 'KeyF' || code === 'KeyE') {
         inputState.interactQueued = true;
+      }
+      // Hidden Boy-only proposal emote shortcut
+      if (code === 'KeyP' && avatarTypeRef.current !== 'girl' && !physicsRef.current.isSitting) {
+        onSendEmoteRef.current?.('propose');
       }
     };
 

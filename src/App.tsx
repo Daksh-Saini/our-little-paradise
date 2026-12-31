@@ -98,6 +98,7 @@ export function App(): React.ReactElement {
               onOpenPhotoBooth={handleOpenPhotoBooth}
               onHoldHands={mp.requestHoldHands}
               onReleaseHands={mp.releaseHands}
+              onSendEmote={mp.sendEmote}
               onFpsSample={setFps}
             />
           </Canvas>

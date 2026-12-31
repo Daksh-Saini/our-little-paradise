@@ -48,6 +48,8 @@ export function PlayerModel({
   const ponytailRef = useRef<THREE.Group>(null);
   const skirtRef = useRef<THREE.Group>(null);
   const lanternRef = useRef<THREE.Group>(null);
+  const ringBoxRef = useRef<THREE.Group>(null);
+  const ringScaleRef = useRef(0);
   const phaseRef = useRef(0);
   const smoothMoveRef = useRef(0);
   const smoothSpeedRef = useRef(0);
@@ -81,6 +83,7 @@ export function PlayerModel({
     const isSitting = Boolean(sample.isSitting);
     const emote = animRef ? animRef.current.emote : null;
     const holdHandArm = animRef ? animRef.current.holdHandArm : null;
+    const isProposing = !isGirl && emote === 'propose' && !isSitting;
 
     // Smooth stride & speed damping eliminates jitter on start/stop & remote packet updates
     const speedBlend = 1 - Math.exp(-10 * dt);
@@ -108,6 +111,9 @@ export function PlayerModel({
           leftLegRef.current.rotation.x = THREE.MathUtils.lerp(leftLegRef.current.rotation.x, -1.32, limbEase);
           rightLegRef.current.rotation.x = THREE.MathUtils.lerp(rightLegRef.current.rotation.x, -1.32, limbEase);
         }
+      } else if (isProposing) {
+        leftLegRef.current.rotation.x = THREE.MathUtils.lerp(leftLegRef.current.rotation.x, 0.85, limbEase);
+        rightLegRef.current.rotation.x = THREE.MathUtils.lerp(rightLegRef.current.rotation.x, -0.95, limbEase);
       } else if (!isGrounded) {
         leftLegRef.current.rotation.x = THREE.MathUtils.lerp(leftLegRef.current.rotation.x, -0.32, limbEase);
         rightLegRef.current.rotation.x = THREE.MathUtils.lerp(rightLegRef.current.rotation.x, 0.3, limbEase);
@@ -135,23 +141,30 @@ export function PlayerModel({
         rRz = -0.28;
       }
 
-      if (emote === 'wave') {
-        rRx = -2.5;
-        rRz = -0.35 + Math.sin(t * 11) * 0.36;
-      } else if (emote === 'cheer' || emote === 'sparkle') {
-        lRx = -2.35;
-        rRx = -2.35;
-        lRz = 0.26 + Math.sin(t * 9) * 0.14;
-        rRz = -0.26 - Math.sin(t * 9) * 0.14;
-      }
+      if (isProposing) {
+        lRx = -1.28;
+        rRx = -1.28;
+        lRz = 0.45;
+        rRz = -0.45;
+      } else {
+        if (emote === 'wave') {
+          rRx = -2.5;
+          rRz = -0.35 + Math.sin(t * 11) * 0.36;
+        } else if (emote === 'cheer' || emote === 'sparkle') {
+          lRx = -2.35;
+          rRx = -2.35;
+          lRz = 0.26 + Math.sin(t * 9) * 0.14;
+          rRz = -0.26 - Math.sin(t * 9) * 0.14;
+        }
 
-      // Romantic holding hands pose — inner arm extends cleanly fingertip-to-fingertip toward partner!
-      if (holdHandArm === 'left') {
-        lRx = -0.2 + Math.sin(ph) * 0.05 * moveBlend;
-        lRz = -0.58;
-      } else if (holdHandArm === 'right') {
-        rRx = -0.2 + Math.sin(ph) * 0.05 * moveBlend;
-        rRz = 0.58;
+        // Romantic holding hands pose — inner arm extends cleanly fingertip-to-fingertip toward partner!
+        if (holdHandArm === 'left') {
+          lRx = -0.2 + Math.sin(ph) * 0.05 * moveBlend;
+          lRz = -0.58;
+        } else if (holdHandArm === 'right') {
+          rRx = -0.2 + Math.sin(ph) * 0.05 * moveBlend;
+          rRz = 0.58;
+        }
       }
 
       leftArmRef.current.rotation.x = THREE.MathUtils.lerp(leftArmRef.current.rotation.x, lRx, limbEase);
@@ -164,14 +177,22 @@ export function PlayerModel({
       const cheerBounce = emote === 'cheer' ? Math.abs(Math.sin(t * 9.5)) * 0.22 : 0;
       const walkBob = Math.abs(Math.sin(ph)) * (isRunning ? 0.1 : 0.048) * moveBlend;
       const idleBreath = Math.sin(t * 2.1) * 0.016 * (1 - moveBlend);
-      const sitDrop = isSitting ? -0.14 : 0;
+      const sitDrop = isSitting ? -0.14 : isProposing ? -0.26 : 0;
       const bodyEase = 1 - Math.exp(-11 * dt);
       bodyRef.current.position.y = THREE.MathUtils.lerp(
         bodyRef.current.position.y,
         sitDrop + walkBob + idleBreath + cheerBounce,
         bodyEase,
       );
-      const targetLean = isSitting ? (isGirl ? -0.03 : -0.05) : isRunning ? 0.16 * moveBlend : 0.055 * moveBlend;
+      const targetLean = isSitting
+        ? isGirl
+          ? -0.03
+          : -0.05
+        : isProposing
+          ? 0.14
+          : isRunning
+            ? 0.16 * moveBlend
+            : 0.055 * moveBlend;
       bodyRef.current.rotation.x = THREE.MathUtils.lerp(bodyRef.current.rotation.x, targetLean, bodyEase);
       const sitSway = isSitting && isGirl ? Math.sin(t * 1.35) * 0.032 : Math.sin(t * 1.1) * 0.016;
       bodyRef.current.rotation.z = isSitting ? sitSway : Math.sin(ph) * 0.032 * moveBlend;
@@ -180,7 +201,23 @@ export function PlayerModel({
     if (headRef.current) {
       const idleTurn = (1 - moveBlend) * Math.sin(t * 0.85) * 0.12;
       headRef.current.rotation.y = THREE.MathUtils.lerp(headRef.current.rotation.y, idleTurn, 1 - Math.exp(-6 * dt));
+      headRef.current.rotation.x = THREE.MathUtils.lerp(
+        headRef.current.rotation.x,
+        isProposing ? -0.16 : 0,
+        limbEase,
+      );
       headRef.current.rotation.z = isSitting && isGirl ? Math.sin(t * 1.35) * 0.04 : 0;
+    }
+
+    ringScaleRef.current = THREE.MathUtils.lerp(
+      ringScaleRef.current,
+      isProposing ? 1 : 0,
+      1 - Math.exp(-12 * dt),
+    );
+    if (ringBoxRef.current) {
+      ringBoxRef.current.visible = ringScaleRef.current > 0.03;
+      const pulse = 1 + Math.sin(t * 4.5) * 0.035;
+      ringBoxRef.current.scale.setScalar(ringScaleRef.current * pulse);
     }
 
     if (scarfTailRef.current) {
@@ -565,6 +602,63 @@ export function PlayerModel({
             <meshStandardMaterial color={PALETTE.playerSkin} roughness={0.8} />
           </mesh>
         </group>
+
+        {/* === Hidden Boy-Only Proposal Ring Box (held forward between hands) === */}
+        {!isGirl && (
+          <group ref={ringBoxRef} position={[0, 1.05, 0.45]} visible={false}>
+            {/* Crimson velvet lower case */}
+            <mesh castShadow>
+              <boxGeometry args={[0.18, 0.08, 0.16]} />
+              <meshStandardMaterial color="#8e1b3a" roughness={0.65} />
+            </mesh>
+            {/* Gold rim trim */}
+            <mesh position={[0, 0.034, 0]}>
+              <boxGeometry args={[0.19, 0.016, 0.17]} />
+              <meshStandardMaterial color={BRASS} metalness={0.7} roughness={0.28} />
+            </mesh>
+            {/* Cream satin cushion */}
+            <mesh position={[0, 0.038, 0]}>
+              <boxGeometry args={[0.145, 0.02, 0.125]} />
+              <meshStandardMaterial color="#fff6ea" roughness={0.85} />
+            </mesh>
+            {/* Hinged open velvet lid with silk lining */}
+            <group position={[0, 0.04, -0.075]} rotation={[-1.95, 0, 0]}>
+              <mesh position={[0, 0.018, 0.075]} castShadow>
+                <boxGeometry args={[0.18, 0.034, 0.16]} />
+                <meshStandardMaterial color="#8e1b3a" roughness={0.65} />
+              </mesh>
+              <mesh position={[0, 0.002, 0.075]}>
+                <boxGeometry args={[0.15, 0.008, 0.13]} />
+                <meshStandardMaterial color="#fff6ea" roughness={0.85} />
+              </mesh>
+            </group>
+            {/* Gold ring band & sparkling diamond */}
+            <mesh position={[0, 0.068, 0.01]}>
+              <torusGeometry args={[0.03, 0.0075, 8, 16]} />
+              <meshStandardMaterial color="#ffd76a" metalness={0.78} roughness={0.2} />
+            </mesh>
+            <mesh position={[0, 0.104, 0.01]}>
+              <octahedronGeometry args={[0.023, 0]} />
+              <meshStandardMaterial
+                color="#eefaff"
+                emissive="#bce8ff"
+                emissiveIntensity={0.95}
+                roughness={0.1}
+                metalness={0.2}
+              />
+            </mesh>
+            <sprite position={[0, 0.106, 0.01]} scale={[0.34, 0.34, 1]}>
+              <spriteMaterial
+                map={lanternGlowTex}
+                color="#d8f4ff"
+                transparent
+                opacity={0.75}
+                depthWrite={false}
+                blending={THREE.AdditiveBlending}
+              />
+            </sprite>
+          </group>
+        )}
 
         {/* === Legs: Tapered Trousers / Knee Socks + Detailed Boots === */}
         {[-1, 1].map((side) => {
